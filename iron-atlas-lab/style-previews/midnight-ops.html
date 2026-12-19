@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>风格预览 B · 午夜作战室 — Iron Atlas</title>
+  <link rel="stylesheet" href="../shared/preview-base.css">
+  <link rel="stylesheet" href="midnight-ops.css">
+</head>
+<body data-scene="midnight" data-style="midnight-ops">
+  <canvas id="scene" class="scene-canvas" aria-hidden="true"></canvas>
+  <div class="hud-grid" aria-hidden="true"></div>
+  <div class="hud-frame" aria-hidden="true"></div>
+  <div class="scanline" aria-hidden="true"></div>
+  <div class="grain" aria-hidden="true"></div>
+
+  <header class="preview-bar">
+    <a class="pv-back" href="../index.html">← 风格选型台</a>
+    <nav class="pv-jump" aria-label="切换风格方案">
+      <a href="atlas-command.html">A · 鎏金参谋</a>
+      <a href="midnight-ops.html" aria-current="page">B · 午夜作战室</a>
+      <a href="drafting-room.html">C · 黄铜制图桌</a>
+      <a href="war-bulletin.html">D · 铁幕公报</a>
+      <a href="../index.html">对比总览</a>
+    </nav>
+    <span class="pv-badge">STYLE B / 04</span>
+  </header>
+
+  <section class="ops-head" aria-label="游戏标题">
+    <div class="ops-eyebrow"><span class="live-dot" aria-hidden="true"></span> JOINT STRATEGIC COMMAND <span aria-hidden="true">//</span> SECTOR 03</div>
+    <h1><span class="title-en">IRON ATLAS</span><span class="title-cn">铁境风云</span></h1>
+    <p class="ops-sub">原创架空大战略 · 省区制地区大世界</p>
+  </section>
+
+  <aside class="telemetry" aria-hidden="true">
+    <div class="tel-head"><span>THEATER FEED</span><b>LIVE / PREVIEW</b></div>
+    <div class="tel-row"><span>FRONT · 西线</span><b>74%</b><div class="tel-bar"><i style="width:74%"></i></div></div>
+    <div class="tel-row"><span>SUPPLY · 补给</span><b>82%</b><div class="tel-bar"><i style="width:82%"></i></div></div>
+    <div class="tel-row"><span>INDUSTRY · 军工</span><b>56%</b><div class="tel-bar amber"><i style="width:56%"></i></div></div>
+    <div class="tel-foot"><span>SIGNAL LOCKED</span><span>N 42°08' / E 17°31'</span></div>
+  </aside>
+
+  <main class="console" aria-label="主菜单（风格预览）">
+    <div class="console-head"><span>COMMAND DECK</span><span class="console-id">CMD // 01</span></div>
+    <nav class="cmd-nav" aria-label="主菜单">
+      <button class="menu-item cmd-item" type="button" data-sheet="continue" aria-haspopup="dialog" aria-expanded="false">
+        <span class="cmd-key">01</span><span class="txt"><b>继续战役</b><small>阿斯特兰王国 · 标准地区 · 第 47 日</small></span><span class="cmd-go" aria-hidden="true">›</span>
+      </button>
+      <button class="menu-item cmd-item" type="button" data-sheet="new" aria-haspopup="dialog" aria-expanded="false">
+        <span class="cmd-key">02</span><span class="txt"><b>新战役</b><small>生成你的省区大世界</small></span><span class="cmd-go" aria-hidden="true">›</span>
+      </button>
+      <button class="menu-item cmd-item" type="button" data-sheet="world" aria-haspopup="dialog" aria-expanded="false">
+        <span class="cmd-key">03</span><span class="txt"><b>世界设定</b><small>规模 · 势力 · 大陆形态 · 种子</small></span><span class="cmd-go" aria-hidden="true">›</span>
+      </button>
+      <button class="menu-item cmd-item" type="button" data-sheet="codex" aria-haspopup="dialog" aria-expanded="false">
+        <span class="cmd-key">04</span><span class="txt"><b>军政图鉴</b><small>势力、兵牌与读数样本</small></span><span class="cmd-go" aria-hidden="true">›</span>
+      </button>
+      <button class="menu-item cmd-item" type="button" data-sheet="settings" aria-haspopup="dialog" aria-expanded="false">
+        <span class="cmd-key">05</span><span class="txt"><b>显示设置</b><small>动效 · 密度 · 高对比</small></span><span class="cmd-go" aria-hidden="true">›</span>
+      </button>
+    </nav>
+    <div class="console-foot">
+      <span>BLUEPRINT</span>
+      <p data-scene-meta></p>
+    </div>
+  </main>
+
+  <script src="../shared/preview.js" defer></script>
+</body>
+</html>

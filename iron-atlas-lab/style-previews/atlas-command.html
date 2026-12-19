@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>风格预览 A · 鎏金参谋 — Iron Atlas</title>
+  <link rel="stylesheet" href="../shared/preview-base.css">
+  <link rel="stylesheet" href="atlas-command.css">
+</head>
+<body data-scene="atlas" data-style="atlas-command">
+  <canvas id="scene" class="scene-canvas" aria-hidden="true"></canvas>
+  <div class="frame" aria-hidden="true"></div>
+  <div class="grain" aria-hidden="true"></div>
+
+  <header class="preview-bar">
+    <a class="pv-back" href="../index.html">← 风格选型台</a>
+    <nav class="pv-jump" aria-label="切换风格方案">
+      <a href="atlas-command.html" aria-current="page">A · 鎏金参谋</a>
+      <a href="midnight-ops.html">B · 午夜作战室</a>
+      <a href="drafting-room.html">C · 黄铜制图桌</a>
+      <a href="war-bulletin.html">D · 铁幕公报</a>
+      <a href="../index.html">对比总览</a>
+    </nav>
+    <span class="pv-badge">STYLE A / 04</span>
+  </header>
+
+  <aside class="scene-note" aria-hidden="true">
+    <span>SCROLL III · WESTERN MARCH</span>
+    <b>西线 · 镜海北岸</b>
+    <small>第 47 日 06:00 · 薄雾 · 进攻计划准备中</small>
+  </aside>
+
+  <main class="menu atlas-menu" aria-label="主菜单（风格预览）">
+    <div class="brand">
+      <div class="brand-top">
+        <svg class="seal" viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor">
+          <circle cx="32" cy="32" r="25" stroke-width="1.2"/>
+          <circle cx="32" cy="32" r="20" stroke-dasharray="2 4" stroke-width="1"/>
+          <path d="M32 9l5.5 17.5L55 32l-17.5 5.5L32 55l-5.5-17.5L9 32l17.5-5.5z" stroke-width="1.3" fill="rgba(216,181,108,.12)"/>
+          <circle cx="32" cy="32" r="3.2" fill="currentColor" stroke="none"/>
+        </svg>
+        <span class="edition">原创架空大战略 · 省区制地图</span>
+      </div>
+      <h1>
+        <span class="title-cn">铁境风云</span>
+        <span class="title-en">Iron Atlas</span>
+      </h1>
+      <p class="tagline">在会呼吸的地图册上，写下战争与秩序。</p>
+    </div>
+
+    <nav class="menu-nav" aria-label="主菜单">
+      <button class="menu-item" type="button" data-sheet="continue" aria-haspopup="dialog" aria-expanded="false">
+        <span class="idx">01</span><span class="txt"><b>继续战役</b><small>阿斯特兰王国 · 标准地区 · 第 47 日</small></span><i class="arrow" aria-hidden="true">→</i>
+      </button>
+      <button class="menu-item" type="button" data-sheet="new" aria-haspopup="dialog" aria-expanded="false">
+        <span class="idx">02</span><span class="txt"><b>新战役</b><small>生成你的省区大世界</small></span><i class="arrow" aria-hidden="true">→</i>
+      </button>
+      <button class="menu-item" type="button" data-sheet="world" aria-haspopup="dialog" aria-expanded="false">
+        <span class="idx">03</span><span class="txt"><b>世界设定</b><small>规模 · 势力 · 大陆形态 · 种子</small></span><i class="arrow" aria-hidden="true">→</i>
+      </button>
+      <button class="menu-item" type="button" data-sheet="codex" aria-haspopup="dialog" aria-expanded="false">
+        <span class="idx">04</span><span class="txt"><b>军政图鉴</b><small>势力、兵牌与读数样本</small></span><i class="arrow" aria-hidden="true">→</i>
+      </button>
+      <button class="menu-item" type="button" data-sheet="settings" aria-haspopup="dialog" aria-expanded="false">
+        <span class="idx">05</span><span class="txt"><b>显示设置</b><small>动效 · 密度 · 高对比</small></span><i class="arrow" aria-hidden="true">→</i>
+      </button>
+    </nav>
+
+    <footer class="menu-foot">
+      <div class="meta-block">
+        <span class="meta-label">当前预览蓝图</span>
+        <p data-scene-meta></p>
+      </div>
+      <span class="version">v0.1 · PREVIEW A</span>
+    </footer>
+  </main>
+
+  <script src="../shared/preview.js" defer></script>
+</body>
+</html>

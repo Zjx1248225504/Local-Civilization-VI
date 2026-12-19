@@ -1,0 +1,78 @@
+/* Iron Atlas · 选定风格「铁幕夜哨」设计令牌（Gate S: D 主题配色 × B 发光兵牌）
+ * 阶段 A 正式工程冻结版。修改须同步 02-界面与视觉规范并记录变更日志。 */
+:root {
+  --ia-font-sans: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif;
+  --ia-font-display: Impact, "Arial Black", "Microsoft YaHei", "SimHei", sans-serif;
+  --ia-font-data: "Bahnschrift", "DIN Alternate", "Arial Narrow", "Microsoft YaHei", sans-serif;
+  --ia-font-mono: "Cascadia Mono", "Consolas", "SFMono-Regular", "Courier New", monospace;
+  --ia-font-serif: Georgia, "Songti SC", "SimSun", serif;
+
+  /* D 铁幕公报：炭黑 / 旧报纸米白 / 信号红 */
+  --ia-bg: #0b0b0a;
+  --ia-bg-deep: #070807;
+  --ia-panel: #11100e;
+  --ia-panel-raised: #1a1814;
+  --ia-paper: #f0e4cc;
+  --ia-paper-deep: #e2d2b4;
+  --ia-ink: #17130f;
+  --ia-ink-muted: #5f5546;
+  --ia-text: #f1e6cf;
+  --ia-muted: #aa9d88;
+  --ia-line: rgba(240, 227, 202, .22);
+  --ia-line-strong: rgba(240, 227, 202, .42);
+  --ia-signal: #c1392c;
+  --ia-signal-hot: #da4c37;
+  --ia-signal-deep: #8d2b22;
+
+  /* B 午夜作战室：仅用于发光兵牌、补给覆盖与高信号状态 */
+  --ia-glow-cyan: #5bdbea;
+  --ia-glow-amber: #ffae53;
+  --ia-glow-muted: #d8cbb2;
+  --ia-ok: #78cdb1;
+  --ia-warn: #ffae53;
+  --ia-danger: #e0513c;
+  --ia-info: #5bdbea;
+
+  --ia-focus: #fff0cf;
+  --ia-radius: 0px;
+  --ia-radius-sm: 0px;
+  --ia-radius-pill: 2px;
+  --ia-space-1: 4px;
+  --ia-space-2: 8px;
+  --ia-space-3: 12px;
+  --ia-space-4: 16px;
+  --ia-space-5: 20px;
+  --ia-space-6: 24px;
+  --ia-space-7: 32px;
+  --ia-space-8: 40px;
+
+  --ia-topbar-h: 58px;
+  --ia-nav-w: 64px;
+  --ia-outliner-w: 292px;
+  --ia-command-h: 64px;
+
+  --ia-z-map: 0;
+  --ia-z-mapfx: 2;
+  --ia-z-mapui: 32;
+  --ia-z-hud: 40;
+  --ia-z-drawer: 45;
+  --ia-z-start: 70;
+  --ia-z-tooltip: 95;
+  --ia-z-toast: 100;
+
+  --ia-shadow-hard: 4px 4px 0 rgba(0, 0, 0, .55);
+  --ia-shadow-panel: 0 22px 50px rgba(0, 0, 0, .42);
+}
+
+/* 纸面附属界面（抽屉、世界设定/设置/帮助对话框）：同属 D 主题的报纸附页 */
+.paper-ui {
+  --paper: #f0e4cc;
+  --paper-deep: #e2d2b4;
+  --ink: #17130f;
+  --ink-soft: #5f5546;
+  --ink-line: rgba(23, 19, 15, .24);
+  --red: #a93125;
+  --red-hot: #c1392c;
+  --cyan-ink: #1d5663;
+  --focus-ring: #a33829;
+}

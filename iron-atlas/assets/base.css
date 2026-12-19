@@ -1,0 +1,54 @@
+/* Iron Atlas · 基础重置与排版 */
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+html { background: var(--ia-bg); }
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--ia-bg);
+  color: var(--ia-text);
+  font-family: var(--ia-font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+a { color: inherit; }
+h1, h2, h3, p, dl, dd, dt, ul, ol { margin: 0; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--ia-focus); outline-offset: 2px; }
+.paper-ui { --focus-ring: #a33829; }
+.paper-ui :focus-visible { outline-color: var(--focus-ring); }
+
+.sr-only {
+  position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.skip-link {
+  position: fixed; z-index: 200; left: 12px; top: -60px; padding: 9px 13px;
+  color: #11100e; background: var(--ia-paper); font: 700 12px/1.2 var(--ia-font-sans);
+  border: 2px solid var(--ia-signal); text-decoration: none; transition: top .15s ease;
+}
+.skip-link:focus { top: 12px; }
+
+.eyebrow {
+  display: block; color: var(--ia-muted);
+  font: 700 9.5px/1.3 var(--ia-font-mono); letter-spacing: .13em; text-transform: uppercase;
+}
+.is-contrast { --ia-muted: #d9cdb9; --ia-line: rgba(240, 227, 202, .34); }
+.is-contrast .paper-ui { --ink-soft: #3f362a; --ink-line: rgba(23, 19, 15, .38); }
+.is-reduced *, .is-reduced *::before, .is-reduced *::after {
+  animation: none !important; transition: none !important; scroll-behavior: auto !important;
+}
+
+/* 滚动条（深色 HUD 与纸面各自配色） */
+.out-body, .drawer-body, .sheet-body { scrollbar-width: thin; scrollbar-color: rgba(240, 227, 202, .28) transparent; }
+.out-body::-webkit-scrollbar, .sheet-body::-webkit-scrollbar { width: 8px; }
+.out-body::-webkit-scrollbar-thumb { background: rgba(240, 227, 202, .25); }
+.drawer-body { scrollbar-color: rgba(23, 19, 15, .36) transparent; }
+.drawer-body::-webkit-scrollbar, .sheet-body::-webkit-scrollbar { width: 8px; }
+.drawer-body::-webkit-scrollbar-thumb, .sheet-body::-webkit-scrollbar-thumb { background: rgba(23, 19, 15, .32); }

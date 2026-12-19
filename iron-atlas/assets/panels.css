@@ -1,0 +1,29 @@
+/* Iron Atlas · 面板专属修正（阶段 A） */
+.drawer-body > .p-grid-3,
+.drawer-body > .p-grid-2 { margin-bottom: 14px; }
+.drawer-body .p-section + .p-actions { margin-top: 12px; }
+.drawer-body .p-card p + .p-meter-row { margin-top: 8px; }
+.drawer-body .p-section-title { margin-top: 2px; }
+.drawer-body .p-tag { margin-left: 2px; vertical-align: 1px; }
+.sheet-body .opt-card,
+.sheet-body .opt-card[aria-pressed] { min-height: 0; }
+.sheet-body .field-head h3 { white-space: nowrap; }
+.sheet-body .field-head > span { max-width: 66%; }
+.sheet-body .gen-result strong { color: #a93125; }
+.sheet-body .p-key-list { margin-top: 2px; }
+.sheet-body .p-key-list dt { white-space: normal; }
+.sheet-body .p-key-list .p-kbd + .p-kbd { margin-left: 2px; }
+.is-compact .drawer-body { padding-top: 11px; }
+.is-compact .drawer-body .p-lead { margin-bottom: 9px; }
+.is-compact .drawer-body .p-callout { margin-bottom: 9px; }
+.is-compact .drawer-body .p-section { margin-bottom: 11px; }
+@media (max-height: 720px) {
+  .drawer-head { padding-top: 12px; padding-bottom: 10px; }
+  .drawer-head h2 { font-size: 24px; }
+  .sheet-head { padding-top: 10px; padding-bottom: 8px; }
+  .sheet-frame { max-height: 94dvh; }
+}
+@media (max-width: 700px) {
+  .sheet-body .field-grid { grid-template-columns: 1fr; }
+  .sheet-body .opt-four { grid-template-columns: 1fr 1fr; }
+}

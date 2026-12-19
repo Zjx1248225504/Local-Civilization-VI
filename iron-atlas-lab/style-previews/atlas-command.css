@@ -1,0 +1,194 @@
+/* 方案 A · 鎏金参谋 / Gilded Command
+   暖金地图册 + 深青指挥室；延续现有项目的青绿海面、鼠尾草陆地与鎏金边饰。 */
+
+body[data-scene="atlas"] {
+  background: #07191c;
+  color: #ece0c7;
+  --focus-ring: #ffe0a0;
+
+  --bar-bg: rgba(7, 24, 26, .8);
+  --bar-fg: #e9d6ad;
+  --bar-fg-strong: #fff5db;
+  --bar-line: rgba(216, 181, 108, .36);
+  --bar-hover: rgba(216, 181, 108, .14);
+  --bar-active: #d8b56c;
+  --bar-active-fg: #17211e;
+  --bar-radius: 2px;
+
+  --scrim: rgba(3, 12, 13, .58);
+  --scrim-blur: blur(3px);
+  --sheet-bg: linear-gradient(160deg, #0f292c 0%, #0a1d20 100%);
+  --sheet-right: clamp(24px, 3vw, 58px);
+  --sheet-top: clamp(74px, 9vh, 104px);
+  --sheet-width: 512px;
+  --sheet-radius: 2px;
+  --sheet-border: rgba(216, 181, 108, .52);
+  --sheet-shadow: 0 32px 90px rgba(0, 0, 0, .62), inset 0 0 0 1px rgba(255, 240, 205, .05);
+  --sheet-line: rgba(216, 181, 108, .22);
+  --sheet-fg: #f1e6ce;
+  --sheet-muted: #a7b8b0;
+  --sheet-accent: #d8b56c;
+  --sheet-accent-fg: #18231d;
+  --sheet-inset: rgba(4, 17, 19, .5);
+  --sheet-head-bg: rgba(7, 23, 25, .35);
+  --sheet-foot-bg: rgba(5, 18, 20, .35);
+  --sheet-title-font: 600 25px/1.25 "Songti SC", "SimSun", Georgia, serif;
+  --sheet-title-color: #f6e8cb;
+  --ctl-bg: rgba(5, 22, 24, .52);
+  --ctl-fg: #ebdfc5;
+  --ctl-border: rgba(216, 181, 108, .24);
+  --ctl-hover: rgba(216, 181, 108, .1);
+  --ctl-radius: 2px;
+  --opt-radius: 2px;
+  --btn-radius: 2px;
+  --btn-primary-bg: #d8b56c;
+  --btn-primary-fg: #18231d;
+  --btn-primary-border: #e4c683;
+  --btn-ghost-border: rgba(216, 181, 108, .4);
+  --meter-track: rgba(216, 181, 108, .15);
+  --meter-fill: #d8b56c;
+  --flag-ink: #fff5dd;
+  --flag-a: linear-gradient(135deg, #2e7e8c 0 58%, #e6c57b 58%);
+  --flag-b: linear-gradient(135deg, #b25d42 0 58%, #f0d9af 58%);
+  --flag-c: linear-gradient(135deg, #7e8b65 0 58%, #d9caa8 58%);
+  --toast-bg: #0c2326;
+  --toast-fg: #f6e8ca;
+  --toast-line: rgba(216, 181, 108, .52);
+  --toast-radius: 2px;
+  --toast-bottom: 28px;
+}
+
+/* 装帧与纸纹 */
+.frame {
+  position: fixed; inset: 12px; z-index: 4; pointer-events: none;
+  border: 1px solid rgba(224, 196, 134, .25);
+  box-shadow: inset 0 0 0 4px rgba(6, 22, 24, .22), inset 0 0 90px rgba(3, 14, 16, .42);
+}
+.frame::before, .frame::after {
+  content: ""; position: absolute; width: 24px; height: 24px;
+  border-color: rgba(224, 196, 134, .7); border-style: solid;
+}
+.frame::before { left: -1px; top: -1px; border-width: 2px 0 0 2px; }
+.frame::after { right: -1px; bottom: -1px; border-width: 0 2px 2px 0; }
+.grain {
+  position: fixed; inset: 0; z-index: 5; pointer-events: none; opacity: .13; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.62'/%3E%3C/svg%3E");
+}
+
+/* 地图上的卷标式场景注记 */
+.scene-note {
+  position: fixed; z-index: 8; right: clamp(30px, 4vw, 66px); bottom: clamp(26px, 4.5vh, 48px);
+  display: flex; flex-direction: column; gap: 3px; pointer-events: none;
+  padding: 11px 16px 12px 15px;
+  background: linear-gradient(90deg, rgba(6, 22, 24, .82), rgba(6, 22, 24, .28));
+  border-left: 2px solid #d8b56c;
+  -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px);
+}
+.scene-note span { color: #c8a871; font: 600 9px/1.3 var(--ui-mono); letter-spacing: .16em; }
+.scene-note b { color: #f0e2c6; font: 600 15px/1.4 "Songti SC", "SimSun", Georgia, serif; letter-spacing: .1em; }
+.scene-note small { color: #9bb0a8; font-size: 10.5px; line-height: 1.4; }
+body.sheet-open .scene-note { opacity: .35; }
+
+/* 主菜单：左侧鎏金书页 */
+.atlas-menu {
+  position: fixed; z-index: 20; left: clamp(28px, 3.4vw, 60px); top: clamp(82px, 12vh, 118px); bottom: clamp(24px, 4.5vh, 44px);
+  width: clamp(392px, 32vw, 468px);
+  display: flex; flex-direction: column; overflow: hidden;
+  padding: clamp(20px, 2.4vw, 32px) clamp(22px, 2.2vw, 30px) 18px;
+  background: linear-gradient(158deg, rgba(9, 28, 31, .95) 0%, rgba(8, 24, 27, .88) 54%, rgba(7, 22, 25, .76) 100%);
+  border: 1px solid rgba(219, 185, 120, .44);
+  box-shadow: 0 34px 90px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 239, 202, .05);
+  -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px);
+}
+.atlas-menu::before {
+  content: ""; position: absolute; inset: 7px; border: 1px solid rgba(219, 185, 120, .16); pointer-events: none;
+}
+.atlas-menu::after {
+  content: ""; position: absolute; right: -42px; top: -56px; width: 160px; height: 160px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(216, 181, 108, .16), transparent 66%); pointer-events: none;
+}
+.brand { position: relative; z-index: 1; }
+.brand-top { display: flex; align-items: center; gap: 11px; color: #d8b56c; }
+.seal { width: 42px; height: 42px; flex: none; filter: drop-shadow(0 0 8px rgba(216, 181, 108, .24)); }
+.edition { color: #c8b28a; font-size: 11px; line-height: 1.5; letter-spacing: .15em; }
+.brand h1 { display: flex; flex-direction: column; gap: 5px; margin: 15px 0 0; }
+.title-cn {
+  color: #f6e5c2; font: 700 clamp(37px, 3.5vw, 51px)/1.08 "Songti SC", "SimSun", Georgia, serif;
+  letter-spacing: .09em; text-shadow: 0 2px 0 rgba(0, 0, 0, .4);
+}
+.title-en {
+  color: #d8b56c; font: italic 600 clamp(17px, 1.65vw, 22px)/1.2 Georgia, serif;
+  letter-spacing: .3em; text-transform: uppercase;
+}
+.tagline { max-width: 31ch; margin: 12px 0 0; color: #a7b8ae; font-size: 12.5px; line-height: 1.65; }
+.brand::after {
+  content: ""; display: block; height: 1px; margin-top: clamp(15px, 2.4vh, 22px);
+  background: linear-gradient(90deg, rgba(216, 181, 108, .7), rgba(216, 181, 108, .15) 68%, transparent);
+}
+
+.menu-nav { position: relative; z-index: 1; display: flex; flex-direction: column; margin-top: clamp(14px, 2.6vh, 28px); }
+.menu-item {
+  position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr) 18px; align-items: center; gap: 11px;
+  padding: 10px 7px 10px 10px; color: #eae0c8;
+  border-top: 1px solid rgba(216, 181, 108, .18);
+  transition: background .16s ease, color .16s ease, padding .16s ease;
+}
+.menu-item:last-child { border-bottom: 1px solid rgba(216, 181, 108, .18); }
+.menu-item .idx { color: #b99e69; font: 600 11px/1 Georgia, serif; letter-spacing: .08em; }
+.menu-item .txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.menu-item b {
+  color: inherit; font: 600 clamp(18px, 1.45vw, 21px)/1.25 "Songti SC", "SimSun", Georgia, serif;
+  letter-spacing: .09em;
+}
+.menu-item small { overflow: hidden; color: #91a6a0; font-size: 11px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.menu-item .arrow { color: #8c7954; font: 400 17px/1 Georgia, serif; opacity: .55; transition: transform .16s ease, opacity .16s ease, color .16s ease; }
+.menu-item:hover, .menu-item:focus-visible {
+  padding-left: 16px; color: #fff4d8;
+  background: linear-gradient(90deg, rgba(216, 181, 108, .15), rgba(216, 181, 108, .02));
+}
+.menu-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.menu-item:hover .arrow, .menu-item:focus-visible .arrow { color: #e9c984; opacity: 1; transform: translateX(3px); }
+.menu-item:hover small, .menu-item:focus-visible small { color: #bccdc4; }
+
+.menu-foot {
+  position: relative; z-index: 1; display: flex; align-items: flex-end; justify-content: space-between; gap: 14px;
+  margin-top: auto; padding-top: 14px;
+}
+.meta-label { display: block; margin-bottom: 5px; color: #b29562; font: 700 9.5px/1.2 var(--ui-mono); letter-spacing: .15em; }
+.menu-foot p { max-width: 31ch; margin: 0; color: #9db1aa; font-size: 11px; line-height: 1.55; }
+.version { flex: none; color: #8f7e61; font: 600 9.5px/1.3 var(--ui-mono); letter-spacing: .08em; white-space: nowrap; }
+
+/* 紧凑与高对比在预览中即时生效 */
+.is-compact .atlas-menu { top: 80px; bottom: 16px; padding-top: 18px; padding-bottom: 12px; }
+.is-compact .atlas-menu .menu-item { padding-top: 7px; padding-bottom: 7px; }
+.is-compact .brand::after { margin-top: 12px; }
+.is-compact .menu-nav { margin-top: 10px; }
+.is-compact .tagline { display: none; }
+.is-contrast .tagline,
+.is-contrast .menu-item small,
+.is-contrast .menu-foot p,
+.is-contrast .scene-note small { color: #d9e2dd; }
+.is-contrast .menu-foot p { color: #c7d5ce; }
+
+/* 面板：鎏金描边 + 纸面阅读感 */
+body[data-scene="atlas"] .sheet-body { padding-left: 26px; padding-right: 26px; }
+body[data-scene="atlas"] .sheet-head { position: relative; }
+body[data-scene="atlas"] .sheet-head::after {
+  content: ""; position: absolute; left: 24px; right: 24px; bottom: -4px; height: 1px;
+  background: rgba(216, 181, 108, .22); pointer-events: none;
+}
+body[data-scene="atlas"] .gen-result { background: linear-gradient(90deg, rgba(216, 181, 108, .12), rgba(4, 17, 19, .55)); }
+body[data-scene="atlas"] .campaign-card { border-color: rgba(216, 181, 108, .32); }
+body[data-scene="atlas"] .btn-ghost:hover { background: rgba(216, 181, 108, .1); }
+
+@media (max-height: 760px) {
+  .atlas-menu { top: 76px; bottom: 18px; padding-top: 18px; padding-bottom: 14px; }
+  .tagline { margin-top: 8px; }
+  .brand::after { margin-top: 11px; }
+  .menu-nav { margin-top: 10px; }
+  .menu-item { padding-top: 8px; padding-bottom: 8px; }
+}
+@media (max-width: 1180px) {
+  .scene-note { display: none; }
+  .atlas-menu { width: 392px; }
+}

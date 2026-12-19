@@ -1,0 +1,214 @@
+/* 方案 C · 黄铜制图桌 / Brass Drafting Room
+   日光下的制图桌：米色图纸、墨蓝与赭石、红铅笔批注、黄铜夹与参谋草案。 */
+
+body[data-scene="drafting"] {
+  background: #d5d9cd;
+  color: #213b4b;
+  --focus-ring: #a33829;
+
+  --bar-bg: rgba(247, 240, 224, .9);
+  --bar-fg: #294454;
+  --bar-fg-strong: #17374b;
+  --bar-line: rgba(40, 67, 84, .25);
+  --bar-hover: rgba(40, 67, 84, .09);
+  --bar-active: #1f4e66;
+  --bar-active-fg: #fbf3e2;
+  --bar-radius: 2px;
+
+  --scrim: rgba(55, 43, 25, .36);
+  --scrim-blur: blur(2px);
+  --sheet-bg: linear-gradient(160deg, #fbf5e6 0%, #f0e7d3 100%);
+  --sheet-right: clamp(26px, 3.2vw, 56px);
+  --sheet-top: clamp(78px, 10vh, 104px);
+  --sheet-width: 526px;
+  --sheet-radius: 1px;
+  --sheet-border: rgba(35, 64, 82, .56);
+  --sheet-shadow: 10px 12px 0 rgba(62, 47, 27, .14), 0 28px 62px rgba(49, 36, 17, .3);
+  --sheet-line: rgba(37, 67, 86, .2);
+  --sheet-fg: #213b4b;
+  --sheet-muted: #6c6e63;
+  --sheet-accent: #1e4d65;
+  --sheet-accent-fg: #fbf4e4;
+  --sheet-inset: rgba(223, 210, 182, .38);
+  --sheet-head-bg: rgba(236, 226, 204, .35);
+  --sheet-foot-bg: rgba(236, 226, 204, .3);
+  --sheet-title-font: 700 25px/1.25 "Songti SC", "SimSun", Georgia, serif;
+  --sheet-title-color: #1d3d50;
+  --ctl-bg: rgba(255, 251, 241, .64);
+  --ctl-fg: #213b4b;
+  --ctl-border: rgba(37, 67, 86, .28);
+  --ctl-hover: rgba(31, 78, 102, .07);
+  --ctl-radius: 1px;
+  --opt-radius: 1px;
+  --btn-radius: 1px;
+  --btn-primary-bg: #1e4e66;
+  --btn-primary-fg: #fbf4e3;
+  --btn-primary-border: #173e53;
+  --btn-primary-shadow: 2px 2px 0 rgba(31, 61, 78, .22);
+  --btn-ghost-border: rgba(37, 67, 86, .4);
+  --meter-track: rgba(37, 67, 86, .16);
+  --meter-fill: #28607c;
+  --flag-ink: #faf2df;
+  --flag-border: rgba(31, 58, 74, .4);
+  --flag-a: linear-gradient(135deg, #2a6682 0 58%, #d7b56d 58%);
+  --flag-b: linear-gradient(135deg, #a44a38 0 58%, #f0dcb5 58%);
+  --flag-c: linear-gradient(135deg, #8a7b42 0 58%, #eadfbe 58%);
+  --toast-bg: #f8f1e2;
+  --toast-fg: #244151;
+  --toast-line: rgba(37, 67, 86, .52);
+  --toast-radius: 1px;
+  --toast-bottom: 28px;
+}
+
+/* 纸面光线、图框、纸纹 */
+.paper-light {
+  position: fixed; inset: 0; z-index: 2; pointer-events: none;
+  background:
+    radial-gradient(ellipse at 72% 12%, rgba(255, 250, 232, .33), transparent 52%),
+    linear-gradient(90deg, rgba(73, 60, 38, .17) 0%, rgba(73, 60, 38, .04) 34%, transparent 52%),
+    radial-gradient(ellipse at 80% 90%, rgba(89, 68, 36, .14), transparent 58%);
+  mix-blend-mode: multiply;
+}
+.drafting-frame {
+  position: fixed; inset: 11px; z-index: 4; pointer-events: none;
+  border: 1px solid rgba(38, 72, 94, .42);
+}
+.drafting-frame::before, .drafting-frame::after {
+  content: ""; position: absolute; width: 16px; height: 16px;
+  border: 1px solid rgba(38, 72, 94, .58);
+}
+.drafting-frame::before { left: 7px; top: 7px; border-right: 0; border-bottom: 0; }
+.drafting-frame::after { right: 7px; bottom: 7px; border-left: 0; border-top: 0; }
+.grain {
+  position: fixed; inset: 0; z-index: 5; pointer-events: none; opacity: .15; mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.7' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.58'/%3E%3C/svg%3E");
+}
+
+/* 图纸标题栏 */
+.drawing-block {
+  position: fixed; z-index: 8; right: clamp(30px, 3.6vw, 60px); bottom: clamp(24px, 4vh, 44px);
+  display: grid; grid-template-columns: auto auto auto; gap: 0; pointer-events: none;
+  background: rgba(248, 241, 226, .9); border: 1px solid rgba(37, 68, 88, .56);
+  box-shadow: 4px 5px 0 rgba(63, 48, 26, .13);
+  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+  transform: rotate(.3deg);
+}
+.drawing-block > div { display: flex; flex-direction: column; gap: 4px; padding: 9px 13px 8px; border-right: 1px solid rgba(37, 68, 88, .32); min-width: 92px; }
+.drawing-block > div:last-child { border-right: 0; }
+.drawing-block span { color: #8a7050; font: 600 8.5px/1.2 var(--ui-mono); letter-spacing: .1em; }
+.drawing-block b { color: #213e51; font: 600 11px/1.3 "Songti SC", "SimSun", Georgia, serif; letter-spacing: .03em; white-space: nowrap; }
+body.sheet-open .drawing-block { opacity: .45; }
+
+/* 纸质草案面板 */
+.dossier {
+  position: fixed; z-index: 20; left: clamp(28px, 3.2vw, 56px); top: clamp(76px, 10vh, 100px); bottom: clamp(24px, 4vh, 42px);
+  width: clamp(392px, 31.5vw, 460px);
+  display: flex; flex-direction: column; overflow: hidden;
+  padding: clamp(30px, 3.4vw, 42px) clamp(22px, 2.2vw, 32px) 16px;
+  color: #223d4d;
+  background:
+    repeating-linear-gradient(180deg, transparent 0 31px, rgba(40, 72, 94, .055) 31px 32px),
+    linear-gradient(155deg, #f7f0df 0%, #eee5d1 62%, #e9dfc9 100%);
+  border: 1px solid rgba(45, 66, 79, .34);
+  box-shadow: 8px 10px 0 rgba(93, 68, 37, .12), 20px 28px 48px rgba(47, 34, 16, .27);
+  transform: rotate(-.38deg);
+}
+.dossier::before {
+  content: ""; position: absolute; inset: 7px; pointer-events: none;
+  border: 1px solid rgba(42, 71, 91, .14);
+}
+.dossier::after {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px;
+  background: rgba(161, 60, 46, .52); pointer-events: none;
+}
+.clip {
+  position: absolute; z-index: 2; top: 0; left: 50%; width: 108px; height: 24px; transform: translate(-42%, -46%) rotate(1deg);
+  border-radius: 6px 6px 3px 3px;
+  background: linear-gradient(180deg, #c2a56a 0%, #9a7b43 68%, #836633 100%);
+  box-shadow: 0 5px 7px rgba(51, 34, 12, .34), inset 0 1px 0 rgba(255, 241, 200, .58);
+}
+.clip::after {
+  content: ""; position: absolute; left: 19px; right: 19px; top: 6px; height: 4px; border-radius: 4px;
+  background: rgba(63, 44, 18, .5); box-shadow: 0 8px 0 rgba(255, 238, 192, .2);
+}
+.stamp {
+  position: absolute; z-index: 2; right: clamp(16px, 1.8vw, 24px); top: clamp(18px, 2.2vw, 28px);
+  width: 64px; height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  color: rgba(155, 54, 41, .75); border: 2px solid rgba(155, 54, 41, .62); border-radius: 50%;
+  box-shadow: inset 0 0 0 2px #f5eedc, inset 0 0 0 3.5px rgba(155, 54, 41, .38);
+  transform: rotate(8deg); font-family: "Songti SC", "SimSun", Georgia, serif; letter-spacing: .08em;
+  opacity: .84; pointer-events: none;
+}
+.stamp span { font-size: 11px; font-weight: 700; line-height: 1.2; }
+.stamp small { font-size: 8.5px; font-weight: 600; line-height: 1.1; letter-spacing: .04em; }
+
+.dossier-head { position: relative; z-index: 1; padding-right: 58px; }
+.file-no { display: block; color: #826c4d; font: 600 9.5px/1.4 var(--ui-mono); letter-spacing: .1em; }
+.dossier h1 { display: flex; flex-direction: column; gap: 2px; margin: 13px 0 0; }
+.dossier .cn { color: #1d3c50; font: 700 clamp(38px, 3.55vw, 52px)/1.07 "Songti SC", "SimSun", Georgia, serif; letter-spacing: .09em; text-shadow: 0 1px 0 rgba(255, 251, 240, .7); }
+.dossier .en { color: #9c4031; font: italic 400 clamp(19px, 1.75vw, 24px)/1.2 Georgia, serif; letter-spacing: .11em; }
+.sub { max-width: 32ch; margin: 10px 0 0; color: #5e665f; font-size: 12px; line-height: 1.65; }
+.dossier-head::after { content: ""; display: block; height: 2px; margin-top: clamp(13px, 2.2vh, 20px); background: #27465a; box-shadow: 0 3px 0 -1px rgba(39, 70, 90, .2); }
+
+.ledger-nav { position: relative; z-index: 1; display: flex; flex-direction: column; margin-top: 6px; }
+.ledger-item {
+  display: grid; grid-template-columns: 44px minmax(0, 1fr) 18px; align-items: center; gap: 9px;
+  padding: 9px 5px 9px 6px; color: #223d4e;
+  border-bottom: 1px solid rgba(38, 63, 82, .25);
+  transition: background .15s ease, padding .15s ease, color .15s ease;
+}
+.ledger-item .no { color: #886d47; font: 600 9.5px/1 var(--ui-mono); letter-spacing: .02em; }
+.ledger-item .txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ledger-item b { color: inherit; font: 700 clamp(17px, 1.4vw, 20px)/1.2 "Songti SC", "SimSun", Georgia, serif; letter-spacing: .07em; }
+.ledger-item small { overflow: hidden; color: #6b6c60; font-size: 10.5px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.ledger-item .tick { color: #9e4031; font: 400 16px/1 Georgia, serif; opacity: 0; transform: translateX(-5px); transition: opacity .15s ease, transform .15s ease; }
+.ledger-item:hover, .ledger-item:focus-visible {
+  padding-left: 12px; color: #15384e;
+  background: linear-gradient(90deg, rgba(31, 78, 102, .11), rgba(31, 78, 102, .015));
+}
+.ledger-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ledger-item:hover .tick, .ledger-item:focus-visible .tick { opacity: 1; transform: none; }
+.ledger-item:hover small, .ledger-item:focus-visible small { color: #4e5855; }
+
+.dossier-foot { position: relative; z-index: 1; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: auto; padding-top: 12px; }
+.meta-label { display: block; margin-bottom: 4px; color: #8b6f4a; font: 700 8.5px/1.2 var(--ui-mono); letter-spacing: .13em; }
+.dossier-foot p { max-width: 32ch; margin: 0; color: #5f665d; font-size: 10.5px; line-height: 1.55; }
+.version { flex: none; color: #907956; font: 600 9px/1.3 var(--ui-mono); letter-spacing: .07em; white-space: nowrap; }
+
+/* 纸面面板覆盖 */
+body[data-scene="drafting"] .sheet-head { border-bottom-width: 2px; border-bottom-color: rgba(31, 61, 78, .58); box-shadow: 0 3px 0 -1px rgba(31, 61, 78, .16); }
+body[data-scene="drafting"] .sheet-kicker { color: #9c3e2f; }
+body[data-scene="drafting"] .sheet-close { background: rgba(255, 251, 241, .5); }
+body[data-scene="drafting"] .sheet-close:hover { background: rgba(31, 78, 102, .09); border-color: #1e4d65; }
+body[data-scene="drafting"] .summary-strip { border-style: solid; border-color: rgba(37, 67, 86, .36); background: rgba(225, 212, 184, .42); }
+body[data-scene="drafting"] .summary-strip span { color: #9c3e2f; }
+body[data-scene="drafting"] .gen-result { border-left-color: #9d3d2e; background: rgba(231, 219, 193, .58); }
+body[data-scene="drafting"] .campaign-card { border-color: rgba(37, 67, 86, .36); background: rgba(238, 227, 205, .5); }
+body[data-scene="drafting"] .codex-card { border-color: rgba(37, 67, 86, .28); }
+body[data-scene="drafting"] .codex-kicker { color: #9c3e2f; }
+body[data-scene="drafting"] .tag-pill { color: #fbf4e4; background: #1f4e66; }
+body[data-scene="drafting"] .btn:hover { background: rgba(31, 78, 102, .07); }
+body[data-scene="drafting"] .btn-primary:hover { background: #1e4e66; filter: brightness(1.12); }
+body[data-scene="drafting"] .text-input { background: rgba(255, 252, 245, .72); }
+body[data-scene="drafting"] .opt:hover { background: rgba(31, 78, 102, .06); }
+body[data-scene="drafting"] .opt[aria-pressed="true"]:hover { background: #1e4e66; }
+
+/* 设置即时生效 */
+.is-compact .dossier { top: 70px; bottom: 14px; padding-top: 25px; }
+.is-compact .dossier .sub { display: none; }
+.is-compact .dossier-head::after { margin-top: 11px; }
+.is-compact .ledger-item { padding-top: 6px; padding-bottom: 6px; }
+.is-compact .dossier-foot { padding-top: 8px; }
+.is-contrast .sub,
+.is-contrast .ledger-item small,
+.is-contrast .dossier-foot p,
+.is-contrast .drawing-block b { color: #233d4c; }
+.is-contrast .ledger-item small, .is-contrast .sub { color: #3d4e53; }
+
+@media (max-height: 760px) {
+  .dossier { top: 72px; bottom: 18px; padding-top: 26px; }
+  .dossier .sub { margin-top: 7px; }
+  .dossier-head::after { margin-top: 10px; }
+  .ledger-item { padding-top: 7px; padding-bottom: 7px; }
+}
+@media (max-width: 1180px) { .drawing-block { display: none; } }

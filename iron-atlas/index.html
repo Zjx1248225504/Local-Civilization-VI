@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Iron Atlas · 铁境风云 — 阶段 A 原型（铁幕夜哨）</title>
+  <link rel="stylesheet" href="assets/tokens.css">
+  <link rel="stylesheet" href="assets/base.css">
+  <link rel="stylesheet" href="assets/layout.css">
+  <link rel="stylesheet" href="assets/map.css">
+  <link rel="stylesheet" href="assets/components.css">
+  <link rel="stylesheet" href="assets/panels.css">
+</head>
+<body class="ia-app is-menu-open" data-prototype="stage-a" data-style="iron-nightwatch">
+  <a class="skip-link" href="#map">跳至地图操作</a>
+  <canvas id="map" class="map-canvas" tabindex="0" aria-label="样例战区省区地图：悬停查看省区，点击选中；拖动平移，滚轮缩放"></canvas>
+  <div class="map-halftone" aria-hidden="true"></div>
+  <div class="map-vignette" aria-hidden="true"></div>
+
+  <!-- 主菜单：菜单即游戏画面（D 主题 + B 发光兵牌） -->
+  <section class="start" id="startMenu" aria-label="主菜单">
+    <div class="start-inner">
+      <div class="start-copy">
+        <p class="start-kicker">EXTRA · 战时态势公报 <span>//</span> GATE S 已确认 · 铁幕夜哨</p>
+        <h1 class="start-title" aria-label="铁境风云 Iron Atlas">
+          <span class="start-en" aria-hidden="true">IRON<br>ATLAS</span>
+          <span class="start-cn" aria-hidden="true"><b>铁境</b><b>风云</b></span>
+        </h1>
+        <p class="start-deck">世界不是地图上的名字，<br>是你在开战前亲手定下的形状。</p>
+        <p class="start-style"><span>选定风格</span> D 铁幕公报主题配色 × B 午夜作战室发光兵牌</p>
+      </div>
+      <nav class="start-actions" aria-label="主菜单入口">
+        <button class="start-item" type="button" data-action="enter-map">
+          <span class="start-num">01</span><span class="start-txt"><b>进入战区原型</b><small>查看阶段 A 沙盘、HUD 与面板壳层</small></span><span class="start-go" aria-hidden="true">→</span>
+        </button>
+        <button class="start-item" type="button" data-action="open-world">
+          <span class="start-num">02</span><span class="start-txt"><b>新战役 · 世界设定</b><small>四档规模；巨型世界为多大陆特大型世界</small></span><span class="start-go" aria-hidden="true">→</span>
+        </button>
+        <button class="start-item" type="button" data-action="open-settings">
+          <span class="start-num">03</span><span class="start-txt"><b>显示设置</b><small>减少动态 / 紧凑界面 / 高对比文字</small></span><span class="start-go" aria-hidden="true">→</span>
+        </button>
+        <button class="start-item" type="button" data-action="open-help">
+          <span class="start-num">04</span><span class="start-txt"><b>操作与原型说明</b><small>快捷键、样例数据边界与验收路径</small></span><span class="start-go" aria-hidden="true">→</span>
+        </button>
+      </nav>
+      <div class="start-foot">
+        <span>IRON ATLAS // 铁境风云</span>
+        <span>P2 / 阶段 A · 界面原型 · 样例夹具，不是正式对局</span>
+      </div>
+    </div>
+  </section>
+
+  <div class="app" id="app">
+    <header class="topbar" id="topbar">
+      <button class="brand" type="button" data-action="open-menu" aria-label="返回主菜单" title="返回主菜单">
+        <span class="brand-mark" aria-hidden="true">IA</span>
+        <span class="brand-text"><small>IRON ATLAS // 铁境风云</small><strong>阿斯特兰王国</strong></span>
+      </button>
+      <div class="tb-clock">
+        <div class="clock-main"><span class="eyebrow">第 47 日 · 原型时局</span><b id="clockText">06:00</b></div>
+        <div class="speed" id="speedControls" role="group" aria-label="时间速度">
+          <button type="button" data-speed="0" aria-pressed="true" title="暂停 / 继续（Space）">Ⅱ</button>
+          <button type="button" data-speed="1" aria-pressed="false" title="1 档（键 1）">1</button>
+          <button type="button" data-speed="2" aria-pressed="false" title="2 档（键 2）">2</button>
+          <button type="button" data-speed="3" aria-pressed="false" title="3 档（键 3）">3</button>
+          <button type="button" data-speed="4" aria-pressed="false" title="4 档（键 4）">4</button>
+          <button type="button" data-speed="5" aria-pressed="false" title="5 档（键 5）">5</button>
+        </div>
+      </div>
+      <div class="tb-res" aria-label="国家状态与战略资源">
+        <div class="res" title="政治点数"><span>PP</span><b>128</b><small>+2.4</small></div>
+        <div class="res" title="稳定度"><span>稳定</span><b>68%</b></div>
+        <div class="res" title="战争支持度"><span>战支</span><b>74%</b></div>
+        <div class="res res-stock" title="钢铁库存"><span>钢铁</span><b>420</b><small>+18</small></div>
+        <div class="res res-stock" title="燃料库存"><span>燃料</span><b>260</b><small>+9</small></div>
+        <div class="res res-stock is-short" title="橡胶库存：低于 12 日需求"><span>橡胶</span><b>88</b><small>−4</small></div>
+        <div class="res res-stock" title="稀有金属库存"><span>稀有</span><b>140</b><small>+3</small></div>
+      </div>
+      <div class="tb-actions">
+        <button type="button" data-action="open-world" title="世界设定（原型）">世界</button>
+        <button type="button" data-action="open-settings" title="显示设置">设置</button>
+        <button type="button" data-action="open-help" title="操作与原型说明" aria-label="帮助">?</button>
+      </div>
+    </header>
+
+    <nav class="nav-rail" id="navRail" aria-label="国家面板导航">
+      <button class="rail-btn" type="button" data-panel="politics" aria-controls="drawer" aria-expanded="false"><span class="rail-glyph">政</span><span class="rail-label">政治</span></button>
+      <button class="rail-btn" type="button" data-panel="research" aria-controls="drawer" aria-expanded="false"><span class="rail-glyph">研</span><span class="rail-label">科研</span></button>
+      <button class="rail-btn" type="button" data-panel="production" aria-controls="drawer" aria-expanded="false"><span class="rail-glyph">产</span><span class="rail-label">生产</span></button>
+      <button class="rail-btn" type="button" data-panel="recruitment" aria-controls="drawer" aria-expanded="false"><span class="rail-glyph">兵</span><span class="rail-label">征兵</span></button>
+      <button class="rail-btn" type="button" data-panel="logistics" aria-controls="drawer" aria-expanded="false"><span class="rail-glyph">勤</span><span class="rail-label">后勤</span></button>
+      <button class="rail-btn" type="button" data-panel="diplomacy" aria-controls="drawer" aria-expanded="false"><span class="rail-glyph">交</span><span class="rail-label">外交</span></button>
+      <button class="rail-btn" type="button" data-panel="save" aria-controls="drawer" aria-expanded="false"><span class="rail-glyph">档</span><span class="rail-label">存档</span></button>
+      <span class="rail-foot" aria-hidden="true">STAGE<br>A</span>
+    </nav>
+
+    <aside class="outliner" id="outliner" aria-label="战区与部队">
+      <header class="out-head">
+        <div><span class="eyebrow">THEATER ORBAT</span><h2>战区编制</h2></div>
+        <button class="icon-btn" id="outToggle" type="button" aria-label="折叠战区栏" aria-expanded="true" title="折叠 / 展开战区栏">〈</button>
+      </header>
+      <div class="out-body">
+        <div class="out-title"><span>集团军</span><small>2 支 · 5 个师</small></div>
+        <div id="armyList" class="army-list"></div>
+        <div class="out-title"><span>战场警报</span><small>2 条</small></div>
+        <div id="alertList" class="alert-list"></div>
+        <div class="out-note">样例夹具 · 16 省区 · 操作见「?」</div>
+      </div>
+    </aside>
+
+    <section class="drawer paper-ui" id="drawer" hidden aria-labelledby="drawerTitle">
+      <header class="drawer-head">
+        <div><span class="drawer-kicker" id="drawerKicker"></span><h2 id="drawerTitle"></h2></div>
+        <button class="drawer-close" type="button" data-close-drawer aria-label="关闭面板">×</button>
+      </header>
+      <div class="drawer-body" id="drawerBody"></div>
+      <footer class="drawer-foot"><span>阶段 A · 原型壳层</span><span>样例数据，非正式对局</span></footer>
+    </section>
+
+    <div class="map-modes" role="tablist" aria-label="地图模式">
+      <button class="mode-btn" type="button" role="tab" data-map-mode="terrain" aria-selected="false">地形</button>
+      <button class="mode-btn" type="button" role="tab" data-map-mode="control" aria-selected="true">控制</button>
+      <button class="mode-btn" type="button" role="tab" data-map-mode="supply" aria-selected="false">补给</button>
+      <span class="mode-legend" id="modeLegend"></span>
+    </div>
+
+    <aside class="province-card" id="provinceCard" aria-label="选中省区信息" hidden>
+      <header><span class="eyebrow" id="pcKicker">SELECTED PROVINCE</span><button class="icon-x" type="button" id="pcClose" aria-label="取消选中省区">×</button></header>
+      <h3 id="pcName"></h3>
+      <p class="pc-sub" id="pcSub"></p>
+      <dl class="pc-grid">
+        <div><dt>地形</dt><dd id="pcTerrain"></dd></div>
+        <div><dt>控制</dt><dd id="pcOwner"></dd></div>
+        <div><dt>胜利点</dt><dd id="pcVp"></dd></div>
+        <div><dt>补给</dt><dd id="pcSupply"></dd></div>
+      </dl>
+      <p class="pc-note" id="pcNote"></p>
+    </aside>
+
+    <footer class="command-bar" id="commandBar" aria-label="作战计划">
+      <div class="cmd-badge" id="cmdBadge">A1</div>
+      <div class="cmd-main">
+        <div class="cmd-title"><b id="cmdArmy">第1集团军 · 西线</b><small id="cmdDesc"></small></div>
+        <div class="cmd-plan"><span class="cmd-status" id="cmdStatus">计划：准备中</span><div class="meter"><i id="cmdMeter" style="width:74%"></i></div><b id="cmdPercent">74%</b></div>
+      </div>
+      <div class="cmd-actions">
+        <button class="cbtn cbtn-red" id="planPrimary" type="button">开始执行</button>
+        <button class="cbtn" id="planCancel" type="button">取消计划</button>
+      </div>
+    </footer>
+  </div>
+
+  <dialog class="sheet-dialog" id="sheetDialog" aria-labelledby="sheetTitle">
+    <div class="sheet-frame paper-ui">
+      <header class="sheet-head">
+        <div><span class="sheet-kicker" id="sheetKicker"></span><h2 id="sheetTitle"></h2></div>
+        <button class="sheet-close" type="button" data-close-sheet aria-label="关闭面板">×</button>
+      </header>
+      <div class="sheet-body" id="sheetBody"></div>
+      <footer class="sheet-foot" id="sheetFoot"></footer>
+    </div>
+  </dialog>
+
+  <div class="map-tooltip" id="tooltip" role="tooltip" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <div class="sr-only" id="liveStatus" role="status" aria-live="polite"></div>
+
+  <script defer src="src/core/namespace.js"></script>
+  <script defer src="data/presets.js"></script>
+  <script defer src="data/world-fixture.js"></script>
+  <script defer src="src/render/camera.js"></script>
+  <script defer src="src/render/picking.js"></script>
+  <script defer src="src/render/basemap.js"></script>
+  <script defer src="src/render/map2d.js"></script>
+  <script defer src="src/ui/shell.js"></script>
+</body>
+</html>

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>风格预览 C · 黄铜制图桌 — Iron Atlas</title>
+  <link rel="stylesheet" href="../shared/preview-base.css">
+  <link rel="stylesheet" href="drafting-room.css">
+</head>
+<body data-scene="drafting" data-style="drafting-room">
+  <canvas id="scene" class="scene-canvas" aria-hidden="true"></canvas>
+  <div class="paper-light" aria-hidden="true"></div>
+  <div class="drafting-frame" aria-hidden="true"></div>
+  <div class="grain" aria-hidden="true"></div>
+
+  <header class="preview-bar">
+    <a class="pv-back" href="../index.html">← 风格选型台</a>
+    <nav class="pv-jump" aria-label="切换风格方案">
+      <a href="atlas-command.html">A · 鎏金参谋</a>
+      <a href="midnight-ops.html">B · 午夜作战室</a>
+      <a href="drafting-room.html" aria-current="page">C · 黄铜制图桌</a>
+      <a href="war-bulletin.html">D · 铁幕公报</a>
+      <a href="../index.html">对比总览</a>
+    </nav>
+    <span class="pv-badge">STYLE C / 04</span>
+  </header>
+
+  <aside class="drawing-block" aria-hidden="true">
+    <div><span>图幅 SHEET</span><b>III · 镜海北岸</b></div>
+    <div><span>比例 SCALE</span><b>1 : 2,400,000</b></div>
+    <div><span>时刻 TIME</span><b>第 47 日 · 06:00</b></div>
+  </aside>
+
+  <main class="dossier" aria-label="主菜单（风格预览）">
+    <div class="clip" aria-hidden="true"></div>
+    <div class="stamp" aria-hidden="true"><span>参谋部</span><small>草案 01</small></div>
+
+    <div class="dossier-head">
+      <span class="file-no">FILE 01 / 地区大世界 · 风格预览</span>
+      <h1><span class="cn">铁境风云</span><span class="en">Iron Atlas</span></h1>
+      <p class="sub">一张摊在桌上的战争地图，以及压在纸角的参谋草案。</p>
+    </div>
+
+    <nav class="ledger-nav" aria-label="主菜单">
+      <button class="menu-item ledger-item" type="button" data-sheet="continue" aria-haspopup="dialog" aria-expanded="false">
+        <span class="no">No. 01</span><span class="txt"><b>继续战役</b><small>阿斯特兰王国 · 标准地区 · 第 47 日</small></span><span class="tick" aria-hidden="true">→</span>
+      </button>
+      <button class="menu-item ledger-item" type="button" data-sheet="new" aria-haspopup="dialog" aria-expanded="false">
+        <span class="no">No. 02</span><span class="txt"><b>新战役</b><small>设定规模与势力，生成省区大世界</small></span><span class="tick" aria-hidden="true">→</span>
+      </button>
+      <button class="menu-item ledger-item" type="button" data-sheet="world" aria-haspopup="dialog" aria-expanded="false">
+        <span class="no">No. 03</span><span class="txt"><b>世界设定</b><small>省区数量 · 势力范围 · 大陆形态 · 种子</small></span><span class="tick" aria-hidden="true">→</span>
+      </button>
+      <button class="menu-item ledger-item" type="button" data-sheet="codex" aria-haspopup="dialog" aria-expanded="false">
+        <span class="no">No. 04</span><span class="txt"><b>军政图鉴</b><small>势力铭牌、兵牌与读数样本</small></span><span class="tick" aria-hidden="true">→</span>
+      </button>
+      <button class="menu-item ledger-item" type="button" data-sheet="settings" aria-haspopup="dialog" aria-expanded="false">
+        <span class="no">No. 05</span><span class="txt"><b>显示设置</b><small>动效、信息密度与高对比</small></span><span class="tick" aria-hidden="true">→</span>
+      </button>
+    </nav>
+
+    <footer class="dossier-foot">
+      <div>
+        <span class="meta-label">当前蓝图</span>
+        <p data-scene-meta></p>
+      </div>
+      <span class="version">DRAFT · REV. 01</span>
+    </footer>
+  </main>
+
+  <script src="../shared/preview.js" defer></script>
+</body>
+</html>
