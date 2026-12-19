@@ -27,3 +27,160 @@
   .sheet-body .field-grid { grid-template-columns: 1fr; }
   .sheet-body .opt-four { grid-template-columns: 1fr 1fr; }
 }
+
+/* ── 阶段 B2：政治与法案 ─────────────────────────────────────── */
+.law-reco {
+  margin: 0 0 6px; padding: 5px 8px; color: #3f3529; background: rgba(23, 19, 15, .055);
+  border-left: 3px solid #17130f; font-size: 10px; line-height: 1.5;
+}
+.law-reco b { margin-right: 4px; color: #17130f; font: 700 9px/1 var(--ia-font-mono); letter-spacing: .05em; }
+.law-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 10px;
+  padding: 8px 0; border-bottom: 1px dashed rgba(23, 19, 15, .24);
+}
+.law-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.law-row.is-current {
+  margin: 0 -6px; padding-left: 6px; padding-right: 6px;
+  background: rgba(193, 57, 44, .065); border-left: 3px solid var(--red-hot);
+}
+.law-row > div { min-width: 0; }
+.law-row b { display: block; color: #17130f; font-size: 12px; line-height: 1.45; }
+.law-row small { display: block; margin-top: 2px; color: #6a5f4d; font-size: 10px; line-height: 1.5; }
+.law-row .law-reason { color: #4e4436; font-weight: 600; }
+.law-row .law-btn {
+  flex: none; padding: 5px 8px; min-height: 0; font-size: 10px; line-height: 1.3; white-space: nowrap;
+}
+.law-preview {
+  margin: 0 0 9px; padding: 9px 10px; background: rgba(255, 252, 244, .55);
+  border: 1.5px solid #17130f; box-shadow: 3px 3px 0 rgba(23, 19, 15, .2);
+}
+.law-preview h4 { margin: 0 0 4px; color: #17130f; font: 700 12px/1.35 var(--ia-font-sans); letter-spacing: .01em; }
+.law-preview p { margin: 0 0 4px; color: #4e4436; font-size: 10.5px; line-height: 1.55; }
+.law-preview p b { color: #17130f; }
+.law-preview .p-actions { gap: 6px; margin-top: 7px; }
+.law-preview .p-btn { padding: 5px 9px; min-height: 0; font-size: 10px; }
+.law-preview .p-lock { margin-top: 6px; }
+.is-compact .law-row { padding-top: 6px; padding-bottom: 6px; }
+.is-compact .law-preview { padding: 7px 8px; }
+
+/* ── 阶段 B3：科研与建造 ─────────────────────────────────────── */
+.confirm-dialog .sheet-frame { max-width: 480px; }
+.research-slot {
+  padding: 8px 10px; margin-bottom: 7px; background: rgba(255, 252, 244, .42);
+  border: 1.5px solid rgba(23, 19, 15, .26); border-left: 4px solid #17130f;
+}
+.research-slot.is-active { border-left-color: #1e8494; }
+.research-slot.is-empty { border-left-color: rgba(23, 19, 15, .35); border-style: dashed; color: #6d6250; display: flex; flex-direction: column; gap: 2px; }
+.research-slot.is-empty b { font-size: 11.5px; color: #4e4436; }
+.research-slot.is-empty small { font-size: 10px; }
+.rs-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 3px; }
+.rs-head b { color: #17130f; font-size: 12px; line-height: 1.4; }
+.rs-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.rs-meta span { color: #5c5141; font: 600 9.5px/1.4 var(--ia-font-mono); }
+.rs-meta .law-btn { padding: 3px 8px; min-height: 0; font-size: 9.5px; }
+.tech-row { padding: 8px 0; }
+.tech-react { color: inherit; }
+details.tech-cat {
+  margin-bottom: 6px; background: rgba(255, 252, 244, .34); border: 1.5px solid rgba(23, 19, 15, .24);
+}
+details.tech-cat > summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px;
+  cursor: pointer; color: #17130f; list-style: none; user-select: none;
+}
+details.tech-cat > summary::-webkit-details-marker { display: none; }
+details.tech-cat > summary::before { content: '▸'; margin-right: 4px; color: #a93125; font-size: 10px; }
+details.tech-cat[open] > summary::before { content: '▾'; }
+details.tech-cat > summary b { flex: 1; font-size: 11.5px; letter-spacing: .04em; }
+details.tech-cat > summary span { color: #6a5f4d; font: 600 9px/1.3 var(--ia-font-mono); }
+.tech-cat-body { padding: 0 9px 7px; border-top: 1px dashed rgba(23, 19, 15, .22); }
+.tech-card { padding: 7px 0 7px 8px; border-bottom: 1px dashed rgba(23, 19, 15, .2); border-left: 3px solid transparent; }
+.tech-card:last-child { border-bottom: 0; padding-bottom: 0; }
+.tech-card.is-done { border-left-color: #1e8494; opacity: .82; }
+.tech-card.is-active { border-left-color: #b66b1f; }
+.tech-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tech-card-head b { color: #17130f; font-size: 11.5px; line-height: 1.4; }
+.tech-card small { display: block; margin-top: 2px; color: #6a5f4d; font-size: 9.5px; line-height: 1.5; }
+.tech-card .law-reason { color: #4e4436; font-weight: 600; }
+.build-card {
+  margin-bottom: 8px; padding: 8px 10px; background: rgba(255, 252, 244, .42);
+  border: 1.5px solid rgba(23, 19, 15, .24);
+}
+.build-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 8px; margin-bottom: 4px; padding-bottom: 4px; border-bottom: 1px dashed rgba(23, 19, 15, .24); }
+.build-card-head b { color: #17130f; font-size: 12px; }
+.build-card-head .p-tag { white-space: normal; line-height: 1.45; }
+.build-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px dashed rgba(23, 19, 15, .18); }
+.build-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.build-row > div { min-width: 0; }
+.build-row b { display: block; color: #17130f; font-size: 11.5px; line-height: 1.4; }
+.build-row small { display: block; margin-top: 1px; color: #6a5f4d; font-size: 9.5px; line-height: 1.5; }
+.build-row .law-btn { padding: 5px 8px; min-height: 0; font-size: 10px; white-space: nowrap; }
+.build-queue-row {
+  display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 4px 8px; align-items: start;
+  padding: 8px 0; border-bottom: 1px dashed rgba(23, 19, 15, .24);
+}
+.build-queue-row:first-child { padding-top: 0; }
+.build-queue-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.build-queue-row.is-paused { opacity: .78; }
+.bq-index {
+  display: flex; align-items: center; justify-content: center; width: 21px; height: 21px;
+  color: #fbf0dc; background: #17130f; font: 700 10px/1 var(--ia-font-mono);
+}
+.bq-main { min-width: 0; }
+.bq-main > b { display: block; color: #17130f; font-size: 11.5px; line-height: 1.4; }
+.bq-main small { display: block; margin-top: 2px; color: #6a5f4d; font-size: 9.5px; line-height: 1.45; }
+.bq-actions { grid-column: 2; display: flex; flex-wrap: wrap; gap: 4px; }
+.bq-actions .law-btn { padding: 3px 7px; min-height: 0; font-size: 9.5px; line-height: 1.2; }
+.build-target-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.build-target-row label { flex: none; color: #4e4436; font-size: 10.5px; font-weight: 700; }
+.build-select { flex: 1; min-width: 0; height: 30px; padding: 4px 7px; font-size: 10.5px; }
+.is-compact .research-slot, .is-compact .build-card { padding-top: 6px; padding-bottom: 6px; }
+
+/* ── 阶段 B4：军工生产与装备库存 ─────────────────────────────── */
+.prod-tabs { display: flex; margin: -2px 0 10px; border-bottom: 2px solid #17130f; }
+.prod-tab {
+  flex: 1; margin-right: -1px; padding: 7px 10px; border: 1.5px solid rgba(23, 19, 15, .35); border-bottom: 0;
+  background: rgba(255, 252, 244, .42); color: #4e4436; font-family: inherit; font-size: 11.5px; font-weight: 700;
+  line-height: 1.2; letter-spacing: .03em; cursor: pointer; text-align: center;
+}
+.prod-tab:last-child { margin-right: 0; }
+.prod-tab:hover { background: rgba(255, 252, 244, .78); color: #17130f; }
+.prod-tab[aria-selected="true"] { background: #17130f; color: #fbf0dc; border-color: #17130f; box-shadow: inset 0 3px 0 #a93125; }
+.prod-tab[aria-selected="true"] .p-tag { background: #1e8494; color: #f4fbff; border-color: #1e8494; }
+.prod-line {
+  margin-bottom: 8px; padding: 8px 10px; background: rgba(255, 252, 244, .42);
+  border: 1.5px solid rgba(23, 19, 15, .24); border-left: 4px solid #17130f;
+}
+.prod-line.is-idle { border-left-color: rgba(23, 19, 15, .35); border-style: dashed; opacity: .88; }
+.prod-line.is-short { border-left-color: #b66b1f; background: rgba(255, 243, 224, .52); }
+.prod-line.is-halted { border-left-color: #a93125; background: rgba(255, 232, 226, .52); }
+.prod-line-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 5px 8px; margin-bottom: 4px; }
+.prod-line-head > div { min-width: 0; }
+.prod-line-head b { color: #17130f; font-size: 12px; line-height: 1.4; }
+.prod-line-head small { display: block; margin-top: 2px; color: #6a5f4d; font-size: 9.5px; line-height: 1.45; }
+.prod-line .p-meter-row { margin: 3px 0 4px; }
+.prod-line-meta { display: flex; flex-wrap: wrap; gap: 3px 10px; margin-bottom: 3px; color: #4e4436; font-size: 10px; }
+.prod-line-meta b { color: #17130f; font-family: var(--ia-font-mono); }
+.prod-recipe, .prod-reason { display: block; margin-top: 2px; font-size: 9.5px; line-height: 1.5; color: #5c5141; }
+.prod-reason { color: #4e4436; font-weight: 600; }
+.prod-short { color: #a93125; font-weight: 700; }
+.prod-line-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.prod-line-actions .law-btn { padding: 4px 8px; min-height: 0; font-size: 10px; white-space: nowrap; }
+.prod-res-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px; }
+.prod-res-row {
+  display: grid; grid-template-columns: auto 1fr; gap: 1px 8px; align-items: baseline;
+  padding: 5px 8px; background: rgba(255, 252, 244, .4); border: 1px solid rgba(23, 19, 15, .2);
+}
+.prod-res-row span { color: #4e4436; font-size: 10px; font-weight: 700; }
+.prod-res-row b { text-align: right; color: #17130f; font: 700 11.5px/1.2 var(--ia-font-mono); }
+.prod-res-row small { grid-column: 1 / -1; color: #6a5f4d; font-size: 9px; line-height: 1.45; }
+.prod-res-row.is-short { border-color: #a93125; background: rgba(255, 232, 226, .52); }
+.prod-res-row.is-short small { color: #a93125; font-weight: 600; }
+.prod-stock-list { display: flex; flex-wrap: wrap; gap: 5px; }
+.prod-stock-item {
+  padding: 4px 8px; background: rgba(255, 252, 244, .42); border: 1.5px solid rgba(23, 19, 15, .24);
+  color: #4e4436; font-size: 10px;
+}
+.prod-stock-item b { color: #17130f; font-family: var(--ia-font-mono); }
+.is-compact .prod-line { padding-top: 6px; padding-bottom: 6px; }
+.is-compact .prod-tabs { margin-bottom: 7px; }
+.is-compact .prod-line-actions { margin-top: 4px; }

@@ -1,18 +1,29 @@
-/* Iron Atlas · 阶段 B1 界面壳层（继承阶段 A P2/A）
- * 样例夹具 + B1 可配置世界生成：世界设定对话框 → 真实生成 → 全屏世界预览与势力选择 → 开局。
- * 经济/法案/科研/生产/战斗/AI/存档仍属 B2–B11；界面明确标注未接入并以原因禁用按钮。 */
+/* Iron Atlas · 阶段 B4 界面壳层（继承阶段 A 与 B1–B3）
+ * B1：世界设定 → 确定性生成 → 全屏预览与势力选择 → 开局。
+ * B2：生成世界开局后接入真实小时时钟、速度档、每日 PP/稳定度/战争支持度与两类法案。
+ * B3：34 项科技与 2–4 研究槽、民用工厂建造队列与 6 类建筑/设施、4 种战略资源产出与短缺预警。
+ * B4：生产面板建造/军工双页签、5 条装备产线工厂分配/撤回、效率、资源配方覆盖/停摆与装备库存。 */
 (function (root) {
   'use strict';
   const IA = root.IronAtlas;
   if (!IA || !IA.ui) return;
-  if (typeof document === 'undefined' || !IA.data || !IA.data.fixture || !IA.data.presets || !IA.render || !IA.render.createMap) {
-    IA.ui.shell = Object.freeze({ version: 'b1' });
+  if (typeof document === 'undefined' || !IA.data || !IA.data.fixture || !IA.data.presets || !IA.data.rules || !IA.core || !IA.core.rng || !IA.sim || !IA.sim.worldgen || !IA.sim.politics || !IA.sim.resources || !IA.sim.research || !IA.sim.construction || !IA.sim.production || !IA.render || !IA.render.createMap) {
+    IA.ui.shell = Object.freeze({ version: 'b4' });
     return;
   }
 
   const SAMPLE_WORLD = IA.data.fixture;
   const presets = IA.data.presets;
-  const worldgen = IA.sim && IA.sim.worldgen ? IA.sim.worldgen : null;
+  const rules = IA.data.rules;
+  const worldgen = IA.sim.worldgen;
+  const politics = IA.sim.politics;
+  const resources = IA.sim.resources;
+  const research = IA.sim.research;
+  const construction = IA.sim.construction;
+  const production = IA.sim.production;
+  const simState = IA.sim.state;
+  const simTick = IA.sim.tick;
+  const commands = IA.sim.commands;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const TERRAIN = { plains: '平原', forest: '森林', hills: '丘陵', mountain: '山地' };
@@ -55,6 +66,11 @@
     previewWorld: null,
     previewSelectedId: null,
     activeWorld: null,
+    sim: null,              // IA.sim.state 运行状态 S（仅生成世界开局）
+    lawPreview: null,       // 政治面板内待确认的法案预览 { category, lawId }
+    buildProvinceTarget: null, // 建造面板中选中的己方省区目标
+    productionTab: 'construction', // 生产面板页签：'construction' | 'military'
+    confirmOpen: false,
     previewRestore: null,
     worldOrigin: 'menu',
     worldTriggerEl: null
@@ -63,8 +79,15 @@
   let toastTimer = 0;
   let panelTrigger = null;
   let sheetTrigger = null;
+  let confirmAction = null;
+  let confirmTrigger = null;
+  let tickerRaf = 0;
+  let tickerLast = 0;
+  let tickerAcc = 0;
 
   function isGen() { return !!(fixture && fixture.meta && fixture.meta.source === 'generated'); }
+  function isPlayingSim() { return !!(state.sim && state.mode === 'playing'); }
+  function playerCountry() { return state.sim && state.sim.countries ? state.sim.countries[0] : null; }
   function initPlans() {
     state.plans = Object.fromEntries((fixture.armies || []).map(a => [a.id, { status: a.status || 'preparing', readiness: typeof a.readiness === 'number' ? a.readiness : 0 }]));
   }
@@ -113,9 +136,83 @@
   function modeNote(mode) {
     if (!isGen()) return SAMPLE_MODE_NOTE[mode];
     const f0 = fixture.factions[0] || { short: '我方' };
-    if (mode === 'terrain') return '地形着色 · 粗线为省区边界 · B1 生成世界';
+    if (mode === 'terrain') return '地形着色 · 粗线为省区边界 · B4 生成世界';
     if (mode === 'control') return `米白：${f0.short}（我方） · 其余色块：${Math.max(0, fixture.factions.length - 1)} 个 AI 势力`;
     return '青色线：首都出发的补给链路 · 菱形：枢纽（B8 接入容量与断供）';
+  }
+
+  /* ── B2 小时时钟：实时调度只决定调用频率，tick 本身与速度无关 ── */
+  function updateSpeedButtons() {
+    document.querySelectorAll('#speedControls button').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === state.speed)));
+  }
+  function stopTicker() {
+    if (tickerRaf) cancelAnimationFrame(tickerRaf);
+    tickerRaf = 0; tickerAcc = 0;
+  }
+  function startTicker() {
+    stopTicker();
+    if (!state.sim || state.mode !== 'playing' || state.sim.speed <= 0) return;
+    tickerLast = performance.now();
+    tickerRaf = requestAnimationFrame(tickerFrame);
+  }
+  function tickerFrame(now) {
+    tickerRaf = 0;
+    if (!state.sim || state.mode !== 'playing') return;
+    const speed = state.sim.speed;
+    if (speed <= 0) return;
+    const dt = Math.min(0.25, Math.max(0, (now - tickerLast) / 1000));
+    tickerLast = now;
+    tickerAcc += dt * simTick.hoursPerSecond(speed);
+    const hours = Math.floor(tickerAcc);
+    if (hours > 0) {
+      tickerAcc -= hours;
+      let events = [];
+      try { events = simTick.tick(state.sim, hours); }
+      catch (err) { if (root.console) root.console.error(err); return; }
+      onSimEvents(events);
+    }
+    if (state.sim && state.mode === 'playing' && state.sim.speed > 0) tickerRaf = requestAnimationFrame(tickerFrame);
+  }
+  function onSimEvents(events) {
+    if (!state.sim) return;
+    syncHud();
+    const pid = state.sim.playerId;
+    const list = Array.isArray(events) ? events : [];
+    const daySettled = list.some(e => e.type === 'country.daily' && e.countryId === pid);
+    const researchDone = list.filter(e => e.type === 'research.completed' && e.countryId === pid);
+    const buildDone = list.filter(e => e.type === 'construction.completed' && e.countryId === pid);
+    const prodDaily = list.filter(e => e.type === 'production.daily' && e.countryId === pid);
+    if ((daySettled || researchDone.length || buildDone.length || prodDaily.length) && !state.dialog && !state.confirmOpen) {
+      if (['politics', 'research', 'production'].includes(state.panel)) refreshOpenDrawerBody(true);
+    }
+    if (researchDone.length || buildDone.length || prodDaily.length) {
+      const parts = [];
+      if (researchDone.length) parts.push('研究完成：' + researchDone.map(e => e.name).join('、'));
+      if (buildDone.length) parts.push('建造完成：' + buildDone.map(e => e.label).join('、'));
+      const active = prodDaily.length ? (prodDaily[prodDaily.length - 1].lines || []) : [];
+      if (active.length) {
+        const made = active.filter(l => l.actualOutput > 0).map(l => `${l.label} +${l.actualOutput}`);
+        const halted = active.filter(l => l.halted || (l.actualOutput < l.desiredOutput)).map(l => `${l.label}${l.halted ? '停摆' : '缺料'}`);
+        const segs = [];
+        if (made.length) segs.push(made.join('、'));
+        if (halted.length) segs.push('受限：' + halted.join('、'));
+        parts.push('军工日结：' + segs.join(' · '));
+      }
+      const msg = parts.join(' · ');
+      toast(msg, 4600);
+      announce(msg + '。');
+    }
+  }
+  function detachSim() {
+    stopTicker();
+    if ($('confirmDialog').open) closeConfirm();
+    state.sim = null;
+    state.lawPreview = null;
+    state.buildProvinceTarget = null;
+    state.productionTab = 'construction';
+    state.speed = 0;
+    state.lastSpeed = 1;
+    updateSpeedButtons();
   }
 
   /* ── 菜单 / 界面切换 ──────────────────────────────────────── */
@@ -130,30 +227,77 @@
     if (smalls[1]) smalls[1].textContent = `${alerts.length} 条`;
     const note = document.querySelector('#outliner .out-note');
     if (note) {
-      if (isGen()) note.textContent = `B1 生成世界 · ${fixture.meta.provinceCount} 省区 · ${fixture.factions.length} 势力${fixture.meta.continentCount > 1 ? ' · ' + fixture.meta.continentCount + ' 大陆' : ''} · 规则从 B2 接入`;
-      else note.textContent = '样例夹具 · 16 省区 · 操作见「?」';
+      if (isGen()) {
+        const k = fixture.meta.continentCount > 1 ? ` · ${fixture.meta.continentCount} 大陆` : '';
+        const tail = isPlayingSim() ? '时钟/政治/科研/建造/军工运行中' : 'B4 生成世界（待开局）';
+        note.textContent = `B4 生成世界 · ${fixture.meta.provinceCount} 省区 · ${fixture.factions.length} 势力${k} · ${tail}`;
+      } else note.textContent = '样例夹具 · 16 省区 · 操作见「?」';
     }
   }
   function syncHud() {
-    const me = fixture.factions[0]; if (!me) return;
     const gen = isGen();
+    const sc = gen && state.sim ? state.sim.countries[0] : null;
+    const me = sc || fixture.factions[0]; if (!me) return;
+    const res = me.resources || {};
     $('hudNation').textContent = me.name;
     $('hudPP').textContent = String(me.pp);
-    $('hudStability').textContent = `${me.support.stability}%`;
-    $('hudWar').textContent = `${me.support.warSupport}%`;
-    $('hudSteel').textContent = String(me.resources.steel);
-    $('hudFuel').textContent = String(me.resources.fuel);
-    $('hudRubber').textContent = String(me.resources.rubber);
-    $('hudRare').textContent = String(me.resources.rare);
-    const rubberRes = $('hudRubberRes');
-    if (rubberRes) {
-      if (gen) { rubberRes.classList.toggle('is-short', me.resources.rubber < 90); rubberRes.title = '橡胶库存初始值（B1 未接消耗；B4/B8 接入）'; }
-      else { rubberRes.classList.add('is-short'); rubberRes.title = '橡胶库存：低于 12 日需求'; }
+    $('hudStability').textContent = `${sc ? me.stability : me.support.stability}%`;
+    $('hudWar').textContent = `${sc ? me.warSupport : me.support.warSupport}%`;
+    $('hudSteel').textContent = String(res.steel);
+    $('hudFuel').textContent = String(res.fuel);
+    $('hudRubber').textContent = String(res.rubber);
+    $('hudRare').textContent = String(res.rare);
+    const smalls = document.querySelectorAll('#topbar .tb-res .res small');
+    const resStatus = sc && resources ? resources.status(state.sim, sc.id) : null;
+    const prodFc = sc && production ? production.forecast(state.sim, sc.id) : null;
+    if (sc && politics && resStatus) {
+      const r = politics.rates(sc);
+      const prodCons = prodFc ? prodFc.consumption : {};
+      smalls.forEach((el, i) => {
+        if (i === 0) el.textContent = `+${r.ppDaily.toFixed(1)}`;
+        else {
+          const key = rules.resources.ids[i - 1];
+          const net = resStatus.income[key] - (prodCons[key] || 0);
+          el.textContent = `${net >= 0 ? '+' : '−'}${Math.abs(net)}`;
+        }
+      });
+      const ppRew = $('hudPP').closest('.res');
+      if (ppRew) ppRew.title = `政治点数 PP · 每日 +${r.ppDaily.toFixed(2)}（按稳定度 ${sc.stability}、${sc.ideology} 与现行法案/科技计算）`;
+      const stRew = $('hudStability').closest('.res');
+      if (stRew) stRew.title = `稳定度 ${sc.stability}% · 每日 ${r.stabilityDaily >= 0 ? '+' : ''}${r.stabilityDaily.toFixed(2)}（B2 政治与法案）`;
+      const warRew = $('hudWar').closest('.res');
+      if (warRew) warRew.title = `战争支持度 ${sc.warSupport}% · 每日 ${r.warSupportDaily >= 0 ? '+' : ''}${r.warSupportDaily.toFixed(2)}（B2 政治与法案）`;
+      const hudIds = { steel: 'hudSteel', fuel: 'hudFuel', rubber: 'hudRubber', rare: 'hudRare' };
+      for (const id of rules.resources.ids) {
+        const b = $(hudIds[id]); if (!b) continue;
+        const rew = b.closest('.res'); if (!rew) continue;
+        const low = resStatus.lowStock[id];
+        const use = (prodCons[id] || 0);
+        const net = resStatus.income[id] - use;
+        const prodShort = prodFc && prodFc.shortageResources.includes(id);
+        rew.classList.toggle('is-short', low || !!prodShort);
+        rew.title = `${rules.resources.labels[id]} 库存 ${resStatus.stock[id]} / 上限 ${resStatus.cap} · 每日产出 +${resStatus.income[id]}${use > 0 ? ` − 军工消耗 ${use} = 净 ${net >= 0 ? '+' : '−'}${Math.abs(net)}` : '（当前无军工消耗）'}（${resStatus.richnessLabel}产物 ×${resStatus.multiplier}；警戒线 ${resStatus.thresholds[id]}${low ? ' · 库存短缺预警' : ''}${prodShort ? ' · 军工资源缺口' : ''}）`;
+      }
+    } else {
+      const rubberRes = $('hudRubberRes');
+      if (rubberRes) {
+        if (gen) { rubberRes.classList.toggle('is-short', res.rubber < 90); rubberRes.title = '橡胶库存初始值（B4 军工消耗已接入；B8 接入补给消耗）'; }
+        else { rubberRes.classList.add('is-short'); rubberRes.title = '橡胶库存：低于 12 日需求'; }
+      }
+      smalls.forEach((el, i) => { el.textContent = gen ? '初始' : (SAMPLE_TICKS[i] || ''); });
     }
-    document.querySelectorAll('#topbar .tb-res .res small').forEach((el, i) => { el.textContent = gen ? '初始' : (SAMPLE_TICKS[i] || ''); });
     const eyebrow = document.querySelector('.tb-clock .eyebrow');
-    if (eyebrow) eyebrow.textContent = gen ? '第 1 日 · B1 生成世界' : '第 47 日 · 原型时局';
-    const clock = $('clockText'); if (clock) clock.textContent = '06:00';
+    const clock = $('clockText');
+    if (sc && politics) {
+      if (eyebrow) eyebrow.textContent = politics.dateLabel(state.sim.clock);
+      if (clock) clock.textContent = politics.timeLabel(state.sim.clock);
+    } else if (gen) {
+      if (eyebrow) eyebrow.textContent = '第 1 日 · B4 待开局';
+      if (clock) clock.textContent = '06:00';
+    } else {
+      if (eyebrow) eyebrow.textContent = '第 47 日 · 原型时局';
+      if (clock) clock.textContent = '06:00';
+    }
     updateOutlinerMeta();
   }
   function hidePreviewLayer() {
@@ -165,6 +309,7 @@
     if ($('sheetDialog').open) closeDialog();
     state.dialog = null; sheetTrigger = null;
     hidePreviewLayer();
+    detachSim();
     state.previewWorld = null; state.previewSelectedId = null; state.previewRestore = null; state.worldOrigin = null;
     state.menuOpen = false;
     state.mode = opts.mode === 'playing' ? 'playing' : 'sample';
@@ -192,6 +337,7 @@
     state.dialog = null; sheetTrigger = null;
     if (state.panel) closePanel({ silent: true });
     hidePreviewLayer();
+    detachSim();
     state.previewWorld = null; state.previewSelectedId = null; state.previewRestore = null; state.worldOrigin = null;
     state.activeWorld = null;
     state.mode = 'menu'; state.menuOpen = true;
@@ -214,18 +360,31 @@
     announce('已打开主菜单。');
   }
 
-  /* ── 时间速度演示 ─────────────────────────────────────────── */
+  /* ── 时间速度：生成世界走真实 B4 时钟；样例战区仅 UI 演示 ─── */
   function setSpeed(n, opts) {
     if (![0, 1, 2, 3, 4, 5].includes(n)) return;
+    if (isPlayingSim() && commands) {
+      const res = commands.dispatch(state.sim, { type: 'time.setSpeed', speed: n });
+      if (!res.ok) return;
+      state.speed = n;
+      if (n > 0) { state.lastSpeed = n; startTicker(); } else { stopTicker(); }
+      updateSpeedButtons();
+      const rate = simTick.hoursPerSecond(n);
+      const label = n === 0 ? '暂停' : `${n} 档（${rate} 小时/秒）`;
+      announce(`模拟时间速度：${label}。`);
+      if (!opts || !opts.silent) toast(`时间速度：${label}${n === 0 ? ' · 已暂停' : ''}`, 2200);
+      return;
+    }
     state.speed = n;
     if (n > 0) state.lastSpeed = n;
-    document.querySelectorAll('#speedControls button').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === n)));
+    updateSpeedButtons();
     const label = n === 0 ? '暂停' : `${n} 档`;
-    announce(`原型时间速度：${label}。B1 不推进模拟时钟（B2 接入）。`);
-    if (!opts || !opts.silent) toast(`时间速度：${label} · B1 不推进时钟（B2 接入）`, 2200);
+    announce(`样例战区时间速度：${label}。样例夹具不推进时钟；生成世界由 B4 时钟推进。`);
+    if (!opts || !opts.silent) toast(`时间速度：${label} · 样例战区不推进时钟`, 2200);
   }
   function togglePause() {
-    if (state.speed > 0) { state.lastSpeed = state.speed; setSpeed(0); }
+    const cur = isPlayingSim() ? state.sim.speed : state.speed;
+    if (cur > 0) { state.lastSpeed = cur; setSpeed(0); }
     else setSpeed(state.lastSpeed || 1);
   }
 
@@ -251,7 +410,7 @@
     const tip = $('tooltip');
     if (!pid) { tip.hidden = true; return; }
     const p = byProvince.get(pid), f = fixture.factions[p.controller], c = counterAt(pid);
-    const tail = state.mode === 'preview' ? 'B1 预览 · 点击右侧势力卡片选择执掌势力' : isGen() ? '点击选中省区 · 右键查看 B1 开局提示' : '点击选中 · 右键查看原型反馈';
+    const tail = state.mode === 'preview' ? 'B4 预览 · 点击右侧势力卡片选择执掌势力' : isGen() ? '点击选中省区 · 右键查看 B4 提示' : '点击选中 · 右键查看原型反馈';
     tip.innerHTML = `<b>${esc(p.name)}</b><span>${esc(TERRAIN[p.terrain])} · ${esc(f ? f.short : '无主')}控制 · 胜利点 ${p.vp}</span>` +
       (c ? `<small>${esc(f ? f.short : '')} ${KIND[c.kind]} × ${c.count}</small>` : '') +
       `<small>${tail}</small>`;
@@ -273,7 +432,7 @@
     $('pcSupply').textContent = fixture.supply.shortage.includes(p.id) ? '短缺 · 断供' : p.hub ? '枢纽 · 正常' : '正常';
     const cText = c ? `${fixture.factions[c.faction].short} ${KIND[c.kind]} × ${c.count}（组织度 ${Math.round(c.org * 100)}%）` : '无驻军标记';
     $('pcNote').textContent = isGen()
-      ? `${cText}。B1 生成世界：兵牌为静态开局值，移动、战斗与命令结算从 B6/B7 接入。`
+      ? `${cText}。B4 生成世界：兵牌为静态开局值；时钟、政治、科研、建造与军工生产已运行；移动、战斗与命令结算从 B6/B7 接入。`
       : `${cText}。阶段 A 样例夹具，战斗与命令结算尚未接入。`;
     card.hidden = false;
   }
@@ -353,7 +512,7 @@
   function planAction(kind) {
     const id = state.selectedArmy; if (!id) return;
     const a = fixture.armies.find(x => x.id === id), p = state.plans[id]; if (!a || !p) return;
-    const scope = isGen() ? 'B1 生成世界 · 原型计划：' : '原型演示：';
+    const scope = isGen() ? 'B4 生成世界 · 原型计划：' : '原型演示：';
     if (kind === 'primary') {
       if (p.status === 'preparing') {
         p.status = 'executing';
@@ -373,58 +532,419 @@
     announce(`${a.name}：计划${planLabel(p.status)}。`);
   }
 
+  /* ── B2 政治与法案面板 ─────────────────────────────────────── */
+  function fmtSigned(v, digits) {
+    const n = Number(v) || 0;
+    return `${n >= 0 ? '+' : ''}${n.toFixed(digits == null ? 2 : digits)}`;
+  }
+  function renderLawPreviewBlock(category, lawId) {
+    if (!state.sim || !politics) return '';
+    const pv = politics.previewLawChange(state.sim, state.sim.playerId, category, lawId);
+    if (!pv) return '';
+    const st = pv.status, b = pv.before, a = pv.after;
+    const confirm = st.available
+      ? `<button class="p-btn p-btn-red" type="button" data-action="confirm-law" data-focus-key="confirm-law" title="确认消耗 ${pv.cost} PP 颁布「${esc(pv.law.label)}」">确认颁布（${pv.cost} PP）</button>`
+      : `<button class="p-btn p-btn-red" type="button" disabled data-focus-key="confirm-law" title="${esc(st.reason)}">不可颁布</button>`;
+    return `<div class="law-preview" role="region" aria-label="法案预览">
+      <h4>预览：${esc(pv.law.label)} <span class="p-tag is-red">候选</span></h4>
+      <p>${esc(pv.law.desc)}</p>
+      <p><b>花费</b> ${pv.cost} PP（${b.pp} → ${a.pp}）· <b>即时</b> 稳定 ${b.stability} → ${a.stability}，战支 ${b.warSupport} → ${a.warSupport}</p>
+      <p><b>每日</b> PP ${fmtSigned(b.rates.ppDaily)} → ${fmtSigned(a.rates.ppDaily)}；稳定 ${fmtSigned(b.rates.stabilityDaily)} → ${fmtSigned(a.rates.stabilityDaily)}；战支 ${fmtSigned(b.rates.warSupportDaily)} → ${fmtSigned(a.rates.warSupportDaily)}</p>
+      <p><b>法案说明</b> ${esc(pv.law.summary)}</p>
+      <div class="p-actions">${confirm}<button class="p-btn p-btn-ghost" type="button" data-action="cancel-law" data-focus-key="cancel-law">取消</button></div>
+      ${st.available ? '' : `<p class="p-lock">${esc(st.reason)}</p>`}
+    </div>`;
+  }
+  function renderLawCategory(category) {
+    const S = state.sim, me = S.countries[0];
+    const laws = rules.laws[category] || [];
+    const currentId = me.laws[category];
+    const current = politics.lawDef(category, currentId);
+    const reco = politics.recommendedLaw(S, S.playerId, category);
+    const previewOpen = state.lawPreview && state.lawPreview.category === category ? state.lawPreview.lawId : null;
+    const rows = laws.map(law => {
+      const st = politics.lawStatus(S, S.playerId, category, law.id);
+      const isCurrent = law.id === currentId;
+      const isReco = !!(reco && reco.available && reco.lawId === law.id);
+      const isNext = !!(reco && !reco.available && reco.lawId === law.id);
+      const canPreview = st.available && !isCurrent;
+      const reason = isCurrent ? `当前实施中 · ${law.summary}` : (st.available ? `可选 · ${law.summary}` : `不可用：${st.reason} · ${law.summary}`);
+      const tags = (isCurrent ? ' <span class="p-tag is-cyan">现行</span>' : '') + (isReco ? ' <span class="p-tag is-red">建议</span>' : '') + (isNext ? ' <span class="p-tag">下一档</span>' : '');
+      let btn;
+      if (canPreview) {
+        btn = `<button class="p-btn p-btn-red law-btn" type="button" data-action="enact-law" data-category="${esc(category)}" data-law="${esc(law.id)}" data-focus-key="law:${esc(category)}:${esc(law.id)}" title="预览颁布「${esc(law.label)}」">预览</button>`;
+      } else if (isCurrent) {
+        btn = `<button class="p-btn law-btn" type="button" disabled data-focus-key="law:${esc(category)}:${esc(law.id)}" title="当前已实施「${esc(law.label)}」">现行</button>`;
+      } else {
+        btn = `<button class="p-btn law-btn" type="button" disabled data-focus-key="law:${esc(category)}:${esc(law.id)}" title="${esc(st.reason)}">不可用</button>`;
+      }
+      return `<div class="law-row${isCurrent ? ' is-current' : ''}" data-law-row="${esc(category)}:${esc(law.id)}">
+        <div><b>${esc(law.label)}${tags}</b><small>${esc(law.desc)}</small><small class="law-reason">${esc(reason)}</small></div>
+        ${btn}
+      </div>`;
+    }).join('');
+    const recoLine = reco ? `<p class="law-reco"><b>${reco.available ? '建议' : '下一档'}</b>${esc(reco.label)} · ${esc(reco.reason)}</p>` : '';
+    return `<div class="p-section" data-law-category="${esc(category)}">
+      <h3 class="p-section-title">${esc(politics.lawCategoryLabel(category))} <small>当前：${esc(current ? current.label : '—')}${previewOpen ? ' · 预览中' : ''}</small></h3>
+      ${recoLine}
+      ${previewOpen ? renderLawPreviewBlock(category, previewOpen) : ''}
+      ${rows}
+    </div>`;
+  }
+  function renderPoliticsPanel() {
+    if (!state.sim || !politics) return '';
+    const S = state.sim, me = S.countries[0];
+    const ideo = politics.ideologyOf(me.ideologyId);
+    const r = politics.rates(me);
+    const mods = r.modifiers;
+    return `<p class="p-lead">${esc(me.ruler)}领导下的${esc(me.ideology)}体制（${esc(me.name)}）。B2 已接入小时时钟：${esc(politics.dateLabel(S.clock))} ${esc(politics.timeLabel(S.clock))}；政治点数、稳定度与战争支持度每日结算，可用于颁布两类法案。</p>
+      <p class="p-callout"><b>阶段 B2</b>法案切换已实装：选择法案先预览变化，再消耗 PP 确认；更换有冷却，旧效果即时移除。C1 起接入顾问/国策/决策；B3–B5 使用法案的科研/建造/产出/人力修正。</p>
+      <div class="p-grid-3">
+        <div class="p-stat"><span>政治点数 PP</span><b>${me.pp}</b><small>${fmtSigned(r.ppDaily)} / 日</small></div>
+        <div class="p-stat"><span>稳定度</span><b>${me.stability}%</b><small>每日 ${fmtSigned(r.stabilityDaily)}</small></div>
+        <div class="p-stat"><span>战争支持度</span><b>${me.warSupport}%</b><small>每日 ${fmtSigned(r.warSupportDaily)}</small></div>
+      </div>
+      <div class="p-section"><h3 class="p-section-title">执政基础 <small>${esc(me.ideology)}</small></h3>
+        <div class="p-card"><h4>${esc(me.name)} · ${esc(me.ruler)}</h4>
+          <p>执政联盟：${me.parties.length ? me.parties.map(esc).join(' / ') : '—'}<br>意识形态修正：${esc(ideo ? ideo.summary : '—')}</p>
+        </div>
+      </div>
+      ${rules.lawCategories.map(renderLawCategory).join('')}
+      <p class="p-note">PP 日增 =（基准 ${rules.politics.basePpDaily.toFixed(1)} ×（${rules.politics.stabilityFactorBase} + ${rules.politics.stabilityFactorScale} × 稳定度%）+ 法案固定 ${fmtSigned(mods.ppDailyFlat)}）×（1 ${fmtSigned(mods.ppDailyMult)}）。稳定/战支按整数累积，跨过整数阈值才变化。</p>
+      <p class="p-lock">阶段 B2 已接入：小时时钟、每日 PP/稳定度/战争支持度结算、4 种意识形态与征兵/经济 2 类法案；其它系统仍按后续阶段接入。</p>`;
+  }
+
+  /* ── B3 科研与建造面板 ─────────────────────────────────────── */
+  const TECH_MOD_LABELS = {
+    researchSpeedMult: '科研速度', constructionSpeedMult: '建造效率', factoryOutputMult: '工厂产出',
+    armyOrgMult: '陆军组织', planningBonus: '计划准备', infantrySoftAttackMult: '步兵软攻',
+    infantryHardAttackMult: '步兵硬攻', infantryDefenseMult: '步兵防御', artillerySoftAttackMult: '炮兵软攻',
+    artilleryHardAttackMult: '炮兵硬攻', artilleryOrgMult: '炮兵组织度', armorSoftAttackMult: '装甲软攻',
+    armorHardAttackMult: '装甲硬攻', armorBreakthroughMult: '装甲突破', armorOrgMult: '装甲组织度',
+    armorProductionCostMult: '装甲造价', supplyConsumptionMult: '补给消耗', entrenchmentBonus: '工事效率',
+    airDefenseMult: '防空', fortAttackMult: '对要塞攻击', armySpeedMult: '行军速度'
+  };
+  function techEffectText(tech) {
+    const out = [];
+    const effects = tech.effects || {};
+    for (const [k, v] of Object.entries(effects)) {
+      if (k === 'researchSlots') out.push(`研究槽 +${v}`);
+      else if (TECH_MOD_LABELS[k]) out.push(`${TECH_MOD_LABELS[k]} ${v >= 0 ? '+' : ''}${Math.round(v * 100)}%`);
+      else out.push(`${k} ${v >= 0 ? '+' : ''}${v}`);
+    }
+    return out.join(' · ') || '解锁新装备与后续型号';
+  }
+  function renderResearchPanel() {
+    if (!state.sim || !research) return '';
+    const S = state.sim, me = S.countries[0];
+    const r = me.research;
+    const rate = research.researchRate(me);
+    const mods = politics.combinedModifiers(me);
+    const totalTechs = rules.research.techs.length;
+    const done = r.completed.length;
+    let slotsHtml = '';
+    for (let i = 0; i < r.slots; i++) {
+      const item = r.active[i];
+      if (item) {
+        const tech = research.techById(item.techId);
+        const pct = Math.min(100, Math.floor(item.progress / tech.cost * 100 + 1e-9));
+        const remain = Math.max(0, tech.cost - item.progress);
+        const days = rate > 0 ? Math.ceil(remain / rate) : 0;
+        slotsHtml += `<div class="research-slot is-active" data-slot="${i}">
+          <div class="rs-head"><b>槽 ${i + 1} · ${esc(tech.name)}</b><span class="p-tag is-cyan">${esc(research.categoryLabel(tech.category))}</span></div>
+          <div class="p-meter-row"><div class="p-meter is-cyan"><i style="width:${pct}%"></i></div><b>${pct}%</b></div>
+          <div class="rs-meta"><span>${item.progress.toFixed(1)} / ${tech.cost} 点 · 约 ${days} 日</span><button class="p-btn p-btn-ghost law-btn" type="button" data-action="research-cancel" data-tech="${esc(tech.id)}" data-focus-key="research-cancel:${esc(tech.id)}" title="取消研究（已投入进度不返还）">取消</button></div>
+        </div>`;
+      } else {
+        slotsHtml += `<div class="research-slot is-empty" data-slot="${i}"><b>槽 ${i + 1} · 空闲</b><small>从下方「可立即研究」选择科技</small></div>`;
+      }
+    }
+    const avail = research.availableTechs(S, me.id);
+    let availRows = avail.map(({ tech, status }) => {
+      const can = status.available;
+      const btn = can
+        ? `<button class="p-btn p-btn-red law-btn" type="button" data-action="research-start" data-tech="${esc(tech.id)}" data-focus-key="research-start:${esc(tech.id)}" title="${esc(status.reason)}">开始研究</button>`
+        : `<button class="p-btn law-btn" type="button" disabled data-focus-key="research-start:${esc(tech.id)}" title="${esc(status.reason)}">不可用</button>`;
+      return `<div class="law-row tech-row" data-tech-row="${esc(tech.id)}" data-tech-status="${esc(status.code)}">
+        <div><b>${esc(tech.name)} <span class="p-tag">${esc(research.categoryLabel(tech.category))}</span></b>
+        <small>${esc(tech.desc)}</small>
+        <small class="law-reason">${can ? '可研究 · ' : '不可用：'}${esc(status.reason)} · 成本 ${tech.cost} 点</small></div>
+        ${btn}
+      </div>`;
+    }).join('');
+    if (!avail.length) availRows = '<p class="p-lead" style="margin:0">暂无可研究的科技（前置未满足或均已研究 / 在研）。</p>';
+    const tree = rules.research.categories.map((cat, idx) => {
+      const list = research.techsByCategory(cat);
+      const doneInCat = list.filter(t => r.completed.includes(t.id)).length;
+      const rows = list.map(tech => {
+        const st = research.status(S, me.id, tech.id);
+        const isDone = st.code === 'completed', isAct = st.code === 'active';
+        const tag = isDone ? '<span class="p-tag is-cyan">已完成</span>' : isAct ? '<span class="p-tag is-amber">研究中</span>' : st.available ? '<span class="p-tag">可研究</span>' : '<span class="p-tag">未满足</span>';
+        return `<div class="tech-card${isDone ? ' is-done' : isAct ? ' is-active' : ''}" data-tech-card="${esc(tech.id)}" data-tech-code="${esc(st.code)}">
+          <div class="tech-card-head"><b>${esc(tech.name)}</b>${tag}</div>
+          <small>${esc(tech.desc)}</small>
+          <small class="law-reason">${esc(st.reason)} · 成本 ${tech.cost} 点${tech.prereq.length ? ' · 前置：' + esc(tech.prereq.map(id => { const t = research.techById(id); return t ? t.name : id; }).join('、')) : ''}</small>
+          <small>${esc(techEffectText(tech))}${tech.unlocks.length ? ' · 含 ' + esc(tech.unlocks.join('、')) : ''}</small>
+        </div>`;
+      }).join('');
+      return `<details class="tech-cat" data-tech-cat="${esc(cat)}"${idx === 0 ? ' open' : ''}><summary><b>${esc(research.categoryLabel(cat))}</b><span>${doneInCat} / ${list.length} 完成</span></summary><div class="tech-cat-body">${rows}</div></details>`;
+    }).join('');
+    return `<p class="p-lead">研究槽按日推进：每槽每日获得 ${rate.toFixed(2)} 点科研进度，基础为 ${rules.research.basePointsPerDay} 点 ×（1 + 科研速度修正 ${(mods.researchSpeedMult * 100).toFixed(0)}%）。科研速度修正来自意识形态、法案与已完成科技。科技完成后立即生效、只记录一次，并解锁对应装备、修正或研究槽。</p>
+      <p class="p-callout"><b>阶段 B3</b>已实装 34 项科技树（步兵 7 / 火炮 6 / 装甲 7 / 工业 8 / 陆军学说 6）。初始 2 个研究槽，工业科技「工业实验室 I / II」可扩至最多 4 槽；前置未满足或槽位已满时禁用并说明原因；装备与学说解锁由 B4/B5 消费。</p>
+      <div class="p-grid-3">
+        <div class="p-stat"><span>研究槽</span><b>${r.active.length} / ${r.slots}</b><small>最多 ${rules.research.maxSlots} 槽</small></div>
+        <div class="p-stat"><span>科研速度</span><b>+${rate.toFixed(1)}</b><small>点 / 日 / 槽</small></div>
+        <div class="p-stat"><span>已完成科技</span><b>${done} / ${totalTechs}</b><small>按类别见下方科技树</small></div>
+      </div>
+      <div class="p-section" data-research-slots><h3 class="p-section-title">研究槽 <small>按日推进 · 可取消</small></h3>${slotsHtml}</div>
+      <div class="p-section" data-research-available><h3 class="p-section-title">可立即研究 <small>${avail.length} 项前置已满足</small></h3>${availRows}</div>
+      <div class="p-section" data-research-tree><h3 class="p-section-title">科技树 <small>34 项 · 5 类</small></h3>${tree}</div>
+      <p class="p-lock">阶段 B3 已接入：34 项科技、研究槽上限与完成效果（研究槽/科研速度/建造效率等；其余战斗/生产修正字段已保留，由 B4–B8 消费）。</p>`;
+  }
+  function buildActionButton(S, me, type, target) {
+    const def = construction.buildingDef(type);
+    const st = construction.statusProjectAdd(S, me.id, type, target);
+    const cost = st.cost || def.cost || 0;
+    const title = st.available ? st.reason : `不可用：${st.reason}`;
+    const key = `build-add:${type}:${target}`;
+    if (st.available) {
+      return `<button class="p-btn p-btn-red law-btn" type="button" data-action="construction-add" data-type="${esc(type)}" data-target="${esc(target)}" data-focus-key="${esc(key)}" title="${esc(title)}">${esc(def.label)}（${cost} 点）</button>`;
+    }
+    return `<button class="p-btn law-btn" type="button" disabled data-focus-key="${esc(key)}" title="${esc(title)}">${esc(def.label)} · 不可用</button>`;
+  }
+  function renderRegionBuildCard(S, me, region) {
+    const used = region.civilianFactories + region.militaryFactories;
+    const label = construction.regionLabel(S, region);
+    const rows = ['civilianFactory', 'militaryFactory', 'infrastructure'].map(type => {
+      const def = construction.buildingDef(type);
+      const st = construction.statusProjectAdd(S, me.id, type, region.id);
+      let info;
+      if (type === 'infrastructure') info = `当前 ${region.infrastructure}/${rules.construction.maxInfrastructure} 级；每级本地区效率 +${Math.round(rules.construction.infraSpeedBonus * 100)}%`;
+      else info = `占用 1 工厂槽（${used}/${region.factorySlots}）；${type === 'civilianFactory' ? '每日 +5 建造点' : 'B4 分配军工产线'}`;
+      return `<div class="build-row"><div><b>${esc(def.label)}</b><small>${esc(info)} · ${esc(st.available ? st.reason : '不可用：' + st.reason)}</small></div>${buildActionButton(S, me, type, region.id)}</div>`;
+    }).join('');
+    return `<div class="build-card" data-region-card="${esc(region.id)}">
+      <div class="build-card-head"><b>${esc(label)}</b><span class="p-tag">工厂槽 ${used}/${region.factorySlots} · 民用 ${region.civilianFactories} · 军用 ${region.militaryFactories} · 基础设施 ${region.infrastructure}/${rules.construction.maxInfrastructure}</span></div>
+      ${rows}
+    </div>`;
+  }
+  function renderQueueProjects(S, me) {
+    const q = me.construction.queue;
+    if (!q.length) return '<p class="p-lead" style="margin:0">建造队列为空：从下方选择地区或省区项目加入。每日建造点会自动投入队首未暂停项目。</p>';
+    return q.map((p, idx) => {
+      const eff = construction.efficiency(S, p);
+      const pct = Math.min(100, Math.floor(p.applied / p.cost * 100 + 1e-9));
+      const label = construction.projectLabel(S, p);
+      const remaining = Math.max(0, p.cost - p.applied);
+      const refund = p.applied * rules.construction.refundRatio;
+      const pauseAction = p.paused ? 'construction-resume' : 'construction-pause';
+      return `<div class="build-queue-row${p.paused ? ' is-paused' : ''}" data-project="${esc(p.id)}">
+        <div class="bq-index">${idx + 1}</div>
+        <div class="bq-main"><b>${esc(label)} ${p.paused ? '<span class="p-tag is-amber">已暂停</span>' : '<span class="p-tag is-cyan">建造中</span>'}</b>
+          <div class="p-meter-row"><div class="p-meter is-cyan"><i style="width:${pct}%"></i></div><b>${pct}%</b></div>
+          <small>${p.applied.toFixed(1)} / ${p.cost} 点 · 还需 ${remaining.toFixed(1)} 点 · 本地区效率 ×${eff.toFixed(2)}${p.applied > 0 ? ` · 取消返还 ${refund.toFixed(1)} 点` : ''}</small>
+        </div>
+        <div class="bq-actions">
+          <button class="p-btn p-btn-ghost law-btn" type="button" data-action="construction-move" data-dir="-1" data-project="${esc(p.id)}" data-focus-key="bq-up:${esc(p.id)}"${idx === 0 ? ' disabled' : ''} title="${idx === 0 ? '已在队首' : '上移'}">↑</button>
+          <button class="p-btn p-btn-ghost law-btn" type="button" data-action="construction-move" data-dir="1" data-project="${esc(p.id)}" data-focus-key="bq-down:${esc(p.id)}"${idx === q.length - 1 ? ' disabled' : ''} title="${idx === q.length - 1 ? '已在队尾' : '下移'}">↓</button>
+          <button class="p-btn p-btn-ghost law-btn" type="button" data-action="${pauseAction}" data-project="${esc(p.id)}" data-focus-key="bq-pause:${esc(p.id)}" title="${p.paused ? '恢复建造' : '暂停建造'}">${p.paused ? '继续' : '暂停'}</button>
+          <button class="p-btn law-btn" type="button" data-action="construction-cancel" data-project="${esc(p.id)}" data-focus-key="bq-cancel:${esc(p.id)}" title="取消项目并返还已投入建造点的 50%">取消</button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+  function renderProductionTabs() {
+    const tab = state.productionTab === 'military' ? 'military' : 'construction';
+    const fc = state.sim && production ? production.forecast(state.sim, state.sim.playerId) : null;
+    const activeLines = fc ? fc.lines.filter(l => l.factories > 0).length : 0;
+    const badge = fc && activeLines ? ` <span class="p-tag is-cyan">${activeLines} 条运行</span>` : '';
+    return `<div class="prod-tabs" role="tablist" aria-label="生产面板页签" data-prod-tabs>
+      <button class="prod-tab" type="button" role="tab" data-action="production-tab" data-tab="construction" aria-selected="${tab === 'construction'}" data-focus-key="prod-tab:construction">建造与设施</button>
+      <button class="prod-tab" type="button" role="tab" data-action="production-tab" data-tab="military" aria-selected="${tab === 'military'}" data-focus-key="prod-tab:military">军工生产${badge}</button>
+    </div>`;
+  }
+  function renderProductionPanel() {
+    if (!state.sim || !construction || !resources) return '';
+    const me = state.sim.countries[0];
+    const tabs = renderProductionTabs();
+    return state.productionTab === 'military' ? tabs + renderMilitaryTab(state.sim, me) : tabs + renderConstructionTab(state.sim, me);
+  }
+  function renderConstructionTab(S, me) {
+    const pool = construction.dailyPool(S, me.id);
+    const resStatus = resources.status(S, me.id);
+    const regions = construction.regionsOf(S, me.id);
+    const fc = production ? production.forecast(S, me.id) : null;
+    const assigned = fc ? fc.assignedTotal : 0;
+    const unassigned = fc ? fc.unassignedMilitaryFactories : pool.militaryFactories;
+    const owned = S.provinces.filter(p => p.owner === me.id && p.controller === me.id)
+      .sort((a, b) => (a.capital ? -1 : b.capital ? 1 : a.id.localeCompare(b.id, 'en', { numeric: true })));
+    let target = state.buildProvinceTarget ? owned.find(p => p.id === state.buildProvinceTarget) : null;
+    if (!target) { target = owned.find(p => p.capital) || owned[0] || null; state.buildProvinceTarget = target ? target.id : null; }
+    const options = owned.map(p => `<option value="${esc(p.id)}"${target && p.id === target.id ? ' selected' : ''}>${esc(p.name)}${p.capital ? '（首都）' : ''}${p.hub ? '（枢纽）' : ''}${p.rail ? '（铁路）' : ''} · 要塞 ${p.fort}${p.regionId ? ' · ' + esc(construction.regionLabel(S, construction.findRegion(S, p.regionId))) : ''}</option>`).join('');
+    let provinceRows;
+    if (target) {
+      provinceRows = ['railway', 'fort', 'supplyHub'].map(type => {
+        const def = construction.buildingDef(type);
+        const st = construction.statusProjectAdd(S, me.id, type, target.id);
+        const levelInfo = type === 'fort' ? ` 当前 ${target.fort}/${rules.construction.maxFort} 级` : type === 'railway' ? ` 当前${target.rail ? '已建' : '未建'}` : ` 当前${target.hub ? '已有枢纽/首都源' : '无枢纽'}`;
+        return `<div class="build-row"><div><b>${esc(def.label)}</b><small>${esc(def.desc)}${levelInfo} · ${esc(st.available ? st.reason : '不可用：' + st.reason)}</small></div>${buildActionButton(S, me, type, target.id)}</div>`;
+      }).join('');
+    } else {
+      provinceRows = '<p class="p-lead" style="margin:0">没有可用的己方省区。</p>';
+    }
+    const regionCards = regions.map(r => renderRegionBuildCard(S, me, r)).join('');
+    const lowText = resStatus.shortage.length
+      ? '短缺预警：' + resStatus.shortage.map(id => `${rules.resources.labels[id]}（${resStatus.stock[id]} / 警戒 ${resStatus.thresholds[id]}）`).join('、') + '。B4 军工按资源配方消耗库存，覆盖不足时按比例缩减产出。'
+      : '当前无资源低于警戒线。';
+    const resLine = rules.resources.ids.map(id => `${rules.resources.labels[id]} ${resStatus.stock[id]}（+${resStatus.income[id]}/日）`).join(' · ');
+    const eq = me.equipment || {};
+    return `<p class="p-lead">民用工厂提供每日建造点并自动按队列顺序投入项目（跳过暂停项）；地区基础设施提高本地区项目效率，科技 / 意识形态 / 经济法案影响建造点产出。取消项目返还已投入建造点的 ${Math.round(rules.construction.refundRatio * 100)}%。</p>
+      <p class="p-callout"><b>阶段 B4</b>已实装 6 类建造项目、4 种战略资源产出与 5 条军工装备产线；军用工厂分配/撤回、效率爬升、资源配方消耗与装备库存见上方「军工生产」页签。</p>
+      <div class="p-grid-3">
+        <div class="p-stat"><span>民用工厂</span><b>${pool.civilianFactories}</b><small>每厂每日 ${rules.construction.pointsPerCivilianFactory} 点</small></div>
+        <div class="p-stat"><span>每日建造点</span><b>+${pool.pool.toFixed(1)}</b><small>建造效率 ${(pool.constructionSpeedMult * 100).toFixed(0)}%</small></div>
+        <div class="p-stat"><span>军用工厂</span><b>${pool.militaryFactories}</b><small>已分配 ${assigned} · 未分配 ${unassigned}</small></div>
+      </div>
+      <p class="p-note">资源：${esc(resLine)}；产物系数 ×${resStatus.multiplier}（${esc(resStatus.richnessLabel)}）。${esc(lowText)}${me.construction.credit > 0 ? ` 返还建造点结余 ${me.construction.credit.toFixed(1)}。` : ''}</p>
+      <div class="p-section" data-build-queue><h3 class="p-section-title">建造队列 <small>${me.construction.queue.length} 项 · 顺序执行</small></h3>${renderQueueProjects(S, me)}</div>
+      <div class="p-section" data-build-regions><h3 class="p-section-title">地区工程 <small>工厂槽与基础设施</small></h3>${regionCards}</div>
+      <div class="p-section" data-build-provinces><h3 class="p-section-title">省区设施 <small>铁路 / 要塞 / 补给枢纽</small></h3>
+        <div class="build-target-row"><label for="buildProvinceTarget">目标省区</label><select id="buildProvinceTarget" class="text-input build-select" data-focus-key="buildProvinceTarget" aria-label="选择目标省区">${options}</select></div>
+        <div class="build-prov-rows">${provinceRows}</div>
+      </div>
+      <div class="p-section" data-military-summary><h3 class="p-section-title">军工生产 <small>5 条装备产线 · 已接入</small></h3>
+        <p class="p-lead" style="margin:0">军用工厂 ${pool.militaryFactories} 座（已分配 ${assigned} · 未分配 ${unassigned}）；装备库存：步兵 ${eq.infantry || 0} · 支援 ${eq.support || 0} · 火炮 ${eq.artillery || 0} · 装甲 ${eq.armor || 0} · 运输车 ${eq.truck || 0}。切换上方「军工生产」页签调整产线。</p>
+      </div>
+      <div class="p-actions"><button class="p-btn p-btn-red" type="button" data-action="production-tab" data-tab="military" data-focus-key="prod-goto-military">调整军工产线</button><button class="p-btn" type="button" data-action="show-supply">打开补给地图</button></div>
+      <p class="p-lock">阶段 B4 已接入：民用工厂建造队列、6 类建筑/设施、4 种战略资源库存与日产、5 条军工装备产线、资源配方消耗与装备库存；征兵与装备消耗在 B5 接入。</p>`;
+  }
+  function renderMilitaryTab(S, me) {
+    if (!production) return '';
+    const fc = production.forecast(S, me.id);
+    const R = rules.production;
+    const resOrder = rules.resources.ids;
+    const mods = politics.combinedModifiers(me);
+    const outMult = mods.factoryOutputMult || 0;
+    const assigned = fc.assignedTotal, totalMil = fc.totalMilitaryFactories, unassigned = fc.unassignedMilitaryFactories;
+    const stockTotal = production.lineOrder.reduce((sum, id) => sum + ((me.equipment && me.equipment[id]) || 0), 0);
+    const resRows = resOrder.map(id => {
+      const stock = me.resources[id] || 0, income = fc.income[id] || 0, use = fc.consumption[id] || 0, net = fc.net[id] || 0;
+      const short = fc.shortageResources.includes(id);
+      return `<div class="prod-res-row${short ? ' is-short' : ''}" data-prod-res="${esc(id)}"><span>${esc(rules.resources.labels[id])}</span><b>${stock}</b><small>日产 +${income} · 军工 −${use} · 净 ${net >= 0 ? '+' : '−'}${Math.abs(net)}${short ? ' · 军工缺口' : ''}</small></div>`;
+    }).join('');
+    const cards = fc.lines.map(st => {
+      const def = production.lineDef(st.lineId);
+      const recipeItems = resOrder.filter(r => (def.recipe[r] || 0) > 0);
+      const recipeText = recipeItems.map(r => `${rules.resources.labels[r]} ×${def.recipe[r]}`).join(' + ') || '无资源配方';
+      const consumeText = recipeItems.map(r => {
+        const label = rules.resources.labels[r];
+        const need = st.needed[r] || 0, use = st.consumption[r] || 0, short = st.shortage[r] || 0;
+        if (short > 0) return `<span class="prod-short">${esc(label)} 缺 ${short}</span>`;
+        return `${esc(label)} ${use}/${need}`;
+      }).join(' · ') || '—';
+      const canMinus = st.factories > 0, canPlus = unassigned > 0;
+      const cls = ['prod-line'];
+      if (st.factories <= 0) cls.push('is-idle');
+      else if (st.halted) cls.push('is-halted');
+      else if (st.hasShortage || st.coverage < 1 - 1e-9) cls.push('is-short');
+      let reason;
+      if (st.factories <= 0) reason = `未分配军用工厂：效率保持 / 回到基础 ${R.baseEfficiency}%，分配后按日 +${R.efficiencyGainPerDay}% 爬升。`;
+      else if (st.halted) reason = '停摆：所需资源库存为 0，预计产出 0、不扣资源，效率不增长。';
+      else if (st.hasShortage || st.coverage < 1 - 1e-9) reason = `资源不足：按库存覆盖 ${Math.round(st.coverage * 100)}% 缩减产出，有效效率上限压低至 ${st.efficiencyCap}%（基础上限 ${st.baseEfficiencyCap}%）。`;
+      else if (st.efficiency >= st.efficiencyCap) reason = `效率已达上限 ${st.efficiencyCap}%（基础上限 ${R.baseEfficiencyCap}% ${outMult >= 0 ? '+' : '−'} ${Math.abs(Math.round(outMult * 100))}% 工厂产出修正，夹在 ${R.baseEfficiency}–${R.maxEfficiency}%）。`;
+      else reason = `生产正常：日末效率 ${st.efficiency}% → ${st.projectedEfficiency}%（每日 +${R.efficiencyGainPerDay}%）；有效上限 ${st.efficiencyCap}%${st.needFactor !== 1 ? `，装甲造价系数 ×${st.needFactor.toFixed(2)}` : ''}。`;
+      const plusTitle = canPlus ? `分配 1 座未分配军用工厂（剩余 ${unassigned}）` : '没有未分配的军用工厂：请从其他产线撤回或建造军用工厂';
+      const minusTitle = canMinus ? '撤回 1 座军用工厂（保留当前效率；减到 0 立即重置为基础效率）' : '该产线没有可撤回的军用工厂';
+      return `<div class="${cls.join(' ')}" data-prod-line="${esc(st.lineId)}" data-prod-factories="${st.factories}" data-prod-eff="${st.efficiency}" data-prod-cap="${st.efficiencyCap}" data-prod-output="${st.actualOutput}" data-prod-stock="${st.equipmentStock}">
+        <div class="prod-line-head">
+          <div><b>${esc(st.label)} <span class="p-tag">${esc(st.equipmentLabel)}</span></b><small>${esc(def.desc || '')}</small></div>
+          <span class="p-tag ${st.factories > 0 ? 'is-cyan' : 'is-ink'}">工厂 ${st.factories} / ${totalMil}</span>
+        </div>
+        <div class="p-meter-row"><span>效率 ${st.efficiency}% / 上限 ${st.efficiencyCap}%</span><div class="p-meter is-cyan"><i style="width:${Math.max(0, Math.min(100, st.efficiency))}%"></i></div><b>${st.efficiency}%</b></div>
+        <div class="prod-line-meta">
+          <span>装备库存 <b>${st.equipmentStock}</b></span>
+          <span>预计日产出 <b>${st.actualOutput}</b>${st.actualOutput !== st.desiredOutput ? ` / 潜在 ${st.desiredOutput}` : ''}</span>
+          <span>单厂 ${st.outputPerFactory}/日</span>
+          <span>累计 ${st.totalProduced}</span>
+        </div>
+        <small class="prod-recipe">配方：${esc(recipeText)}${st.needFactor !== 1 ? `（系数 ×${st.needFactor.toFixed(2)}）` : ''} · 预计消耗 ${consumeText} · 覆盖 ${Math.round(st.coverage * 100)}%</small>
+        <small class="prod-reason">${esc(reason)}</small>
+        <div class="prod-line-actions">
+          <button class="p-btn law-btn" type="button" data-action="production-assign" data-line="${esc(st.lineId)}" data-delta="-1" data-focus-key="prod-minus:${esc(st.lineId)}"${canMinus ? '' : ' disabled'} title="${esc(minusTitle)}">−1 厂</button>
+          <button class="p-btn p-btn-red law-btn" type="button" data-action="production-assign" data-line="${esc(st.lineId)}" data-delta="1" data-focus-key="prod-plus:${esc(st.lineId)}"${canPlus ? '' : ' disabled'} title="${esc(plusTitle)}">+1 厂</button>
+          <button class="p-btn p-btn-ghost law-btn" type="button" data-action="production-assign" data-line="${esc(st.lineId)}" data-factories="0" data-focus-key="prod-clear:${esc(st.lineId)}"${canMinus ? '' : ' disabled'} title="撤回该产线全部工厂并立即重置效率为基础值">全部撤回</button>
+        </div>
+      </div>`;
+    }).join('');
+    const activeCount = fc.lines.filter(l => l.factories > 0).length;
+    const shortNames = fc.lines.filter(l => l.factories > 0 && (l.halted || l.hasShortage || l.coverage < 1 - 1e-9)).map(l => l.label);
+    const nameOf = id => (production.lineDef(id) || {}).label || id;
+    const stockList = production.lineOrder.map(id => `<span class="prod-stock-item">${esc(nameOf(id))} <b>${(me.equipment && me.equipment[id]) || 0}</b></span>`).join('');
+    return `<p class="p-lead">军用工厂可在 5 条装备产线间自由分配与撤回：每日产出 = 工厂数 × 单厂产出 × 效率 ×（1 + 工厂产出修正），按配方消耗国家战略资源；库存覆盖不足时按比例缩减产出，资源为 0 时停摆。效率从 ${R.baseEfficiency}% 起每日 +${R.efficiencyGainPerDay}%，上限 ${R.baseEfficiencyCap}% + 工厂产出修正（夹在 ${R.baseEfficiency}–${R.maxEfficiency}%，当前 ${production.baseEfficiencyCap(me)}%）；撤回全部工厂后重置为 ${R.baseEfficiency}%。</p>
+      <p class="p-callout"><b>阶段 B4</b>已实装 5 条装备产线（步兵装备 / 支援装备 / 火炮 / 轻型装甲 / 运输车）、军用工厂分配/撤回、效率爬升与重置、资源配方消耗与停摆、装备共享库存。征兵与装备消耗在 B5 接入。</p>
+      <div class="p-grid-3">
+        <div class="p-stat"><span>军用工厂</span><b>${totalMil}</b><small>已分配 ${assigned} · 未分配 ${unassigned}</small></div>
+        <div class="p-stat"><span>运行产线</span><b>${activeCount} / ${fc.lines.length}</b><small>${shortNames.length ? '受限：' + esc(shortNames.join('、')) : '全部正常'}</small></div>
+        <div class="p-stat"><span>装备库存合计</span><b>${stockTotal}</b><small>累计产出 ${S.stats.equipmentProduced || 0}</small></div>
+      </div>
+      <div class="p-section" data-prod-resources><h3 class="p-section-title">资源平衡 <small>库存 · 当日产出与军工消耗（按产线顺序）</small></h3><div class="prod-res-grid">${resRows}</div></div>
+      <div class="p-section" data-prod-lines><h3 class="p-section-title">装备产线 <small>5 条 · 分配 / 撤回军用工厂</small></h3>${cards}</div>
+      <div class="p-section" data-prod-stocks><h3 class="p-section-title">装备库存 <small>国家共享 · 上限 ${R.maxEquipmentStock}</small></h3><div class="prod-stock-list">${stockList}</div></div>
+      <p class="p-lock">阶段 B4 已接入：军用工厂分配/撤回、5 条产线效率与上限、资源配方覆盖/停摆与装备库存；征兵模板、装备消耗与补员在 B5 接入，战斗力加成在 B6/B7 消费。</p>`;
+  }
+
   /* ── 抽屉面板 ─────────────────────────────────────────────── */
   const panelDefs = {
     politics: {
       kicker: 'POLITICAL DIRECTORATE · B2',
       title: '政治与法案',
       render() {
+        if (isGen() && state.sim && politics) return renderPoliticsPanel();
         const f = fixture.factions[0];
         return `<p class="p-lead">${esc(f.ruler)}领导下的${esc(f.ideology)}体制。政治点数用于颁布法案与后续国策、顾问；稳定度与战争支持度影响动员能力。</p>
-          <p class="p-callout"><b>阶段 B2</b>${isGen() ? '以下法案与 PP 日增为样例占位（非本局结算）；' : ''}法案切换、PP 消耗与四类意识形态修正将在核心循环阶段接入；本面板先展示信息结构。</p>
+          <p class="p-callout"><b>样例战区</b>本样例夹具不运行 B2 时钟、PP 结算与法案；请通过主菜单「开始新战役 → 生成世界」体验 B2。</p>
           <div class="p-grid-3">
-            <div class="p-stat"><span>政治点数 PP</span><b>${f.pp}</b><small>${isGen() ? 'B1 初始值' : '+2.4 / 日（样例）'}</small></div>
-            <div class="p-stat"><span>稳定度</span><b>${f.support.stability}%</b><small>战时内阁</small></div>
-            <div class="p-stat"><span>战争支持度</span><b>${f.support.warSupport}%</b><small>边境冲突</small></div>
+            <div class="p-stat"><span>政治点数 PP</span><b>${f.pp}</b><small>样例</small></div>
+            <div class="p-stat"><span>稳定度</span><b>${f.support.stability}%</b><small>样例</small></div>
+            <div class="p-stat"><span>战争支持度</span><b>${f.support.warSupport}%</b><small>样例</small></div>
           </div>
           <div class="p-section"><h3 class="p-section-title">执政基础 <small>${esc(f.ideology)}</small></h3>
             <div class="p-card"><h4>${esc(f.name)} · ${esc(f.ruler)}</h4><p>执政联盟：${f.parties.map(esc).join(' / ')}。意识形态修正方向：稳定度与政治点数。</p></div>
           </div>
-          <div class="p-section"><h3 class="p-section-title">法案 <small>2 类 · 样例</small></h3>
-            <div class="p-row"><div><b>征兵法案 · 志愿兵役</b><small>提供基础人力；更高档位将提高可用人力比例并压低稳定度。</small></div><span class="p-tag is-ink">已实施</span></div>
-            <div class="p-row"><div><b>经济法案 · 部分动员</b><small>提高民用与军用工厂产出，同时增加消费品占用。</small></div><span class="p-tag is-ink">已实施</span></div>
+          <div class="p-section"><h3 class="p-section-title">法案 <small>样例 · 未接入</small></h3>
+            <div class="p-row"><div><b>征兵法案 · 志愿兵役</b><small>提供基础人力；更高档位将提高可用人力比例并压低稳定度。</small></div><span class="p-tag is-ink">样例</span></div>
+            <div class="p-row"><div><b>经济法案 · 部分动员</b><small>提高民用与军用工厂产出，同时增加消费品占用。</small></div><span class="p-tag is-ink">样例</span></div>
           </div>
-          <div class="p-actions"><button class="p-btn p-btn-red" type="button" disabled title="阶段 B2 接入">调整法案</button><button class="p-btn" type="button" disabled title="阶段 B2 接入">查看修正明细</button></div>
-          <p class="p-lock">阶段 B2 接入：法案前置、PP 成本、冷却与效果即时切换。</p>`;
+          <div class="p-actions"><button class="p-btn p-btn-red" type="button" disabled title="样例战区未启用 B2 法案">调整法案</button><button class="p-btn" type="button" disabled title="样例战区未启用 B2 修正">查看修正明细</button></div>
+          <p class="p-lock">B2 已在生成世界启用：小时时钟、日结与法案切换；样例战区保持阶段 A 夹具演示。</p>`;
       }
     },
     research: {
       kicker: 'RESEARCH BUREAU · B3',
       title: '科研与科技树',
       render() {
+        if (isGen() && state.sim && research) return renderResearchPanel();
         const rows = fixture.panels.research.map(r => `<div class="p-card"><h4>${esc(r.name)} <span class="p-tag is-cyan">${esc(r.dept)}</span></h4><p>预计 ${esc(r.eta)}</p><div class="p-meter-row"><span>研究进度</span><div class="p-meter is-cyan"><i style="width:${r.progress}%"></i></div><b>${r.progress}%</b></div></div>`).join('');
         return `<p class="p-lead">研究槽按日推进科技，完成后解锁装备型号、建筑、编制或学说修正。当前显示 2 个进行中的样例项目。</p>
-          <p class="p-callout"><b>阶段 B3</b>${isGen() ? 'B1 生成世界沿用样例账本，非本局结算；' : ''}34 项科技树、研究槽上限与解锁效果将在 B3 接入。</p>
-          <div class="p-section"><h3 class="p-section-title">进行中 <small>2 / 2 研究槽</small></h3>${rows}</div>
-          <div class="p-actions"><button class="p-btn p-btn-red" type="button" disabled title="阶段 B3 接入">选择新研究</button><button class="p-btn" type="button" disabled title="阶段 B3 接入">打开完整科技树</button></div>
-          <p class="p-lock">阶段 B3 接入：前置校验、成本、研究槽排队与完成解锁。</p>`;
+          <p class="p-callout"><b>样例战区</b>本样例夹具不运行 B3 科研；请通过主菜单「开始新战役 → 生成世界」体验 B3 科技树与研究槽。</p>
+          <div class="p-section"><h3 class="p-section-title">进行中 <small>样例 · 未接入</small></h3>${rows}</div>
+          <div class="p-actions"><button class="p-btn p-btn-red" type="button" disabled title="样例战区未启用 B3 科研">选择新研究</button><button class="p-btn" type="button" disabled title="样例战区未启用 B3 科研">打开完整科技树</button></div>
+          <p class="p-lock">B3 已在生成世界启用：34 项科技、研究槽与完成解锁；样例战区保持阶段 A 夹具演示。</p>`;
       }
     },
     production: {
-      kicker: 'INDUSTRIAL MOBILIZATION · B3 / B4',
-      title: '生产与军工',
+      kicker: 'INDUSTRIAL MOBILIZATION · B4',
+      title: '生产与建造',
       render() {
+        if (isGen() && state.sim && construction) return renderProductionPanel();
         const queue = fixture.panels.queue.map(q => `<div class="p-row"><div><b>${esc(q.name)} · ${esc(q.where)}</b><small>顺序建造 · 剩余 ${q.turns} 周期</small><div class="p-meter-row"><div class="p-meter"><i style="width:${q.progress}%"></i></div><b>${q.progress}%</b></div></div></div>`).join('');
         const lines = fixture.panels.lines.map(l => `<div class="p-row"><div><b>${esc(l.name)} ${l.state === 'short' ? '<span class="p-tag is-amber">缺料</span>' : '<span class="p-tag is-cyan">正常</span>'}</b><small>${l.factories} 座军用工厂 · 效率 ${l.eff}% · ${esc(l.output)} · ${esc(l.resource)}</small></div></div>`).join('');
-        const lead = isGen()
-          ? '民用工厂提供建造点，军用工厂分配到 5 类装备产线；以下为样例账本，尚未与 B1 生成世界资源绑定。'
-          : '民用工厂提供建造点，军用工厂分配到 5 类装备产线；橡胶库存偏低正在影响装甲与运输车产线。';
-        return `<p class="p-lead">${lead}</p>
-          <p class="p-callout"><b>阶段 B3/B4</b>${isGen() ? 'B1 生成世界沿用样例账本，非本局结算；' : ''}建造队列、资源配方与产线效率在 B3/B4 接入；当前只呈现账本结构。</p>
-          <div class="p-section"><h3 class="p-section-title">建造队列 <small>2 项 · 样例</small></h3>${queue}</div>
-          <div class="p-section"><h3 class="p-section-title">军工产线 <small>已用 9 座军用工厂</small></h3>${lines}</div>
-          <div class="p-actions"><button class="p-btn p-btn-red" type="button" disabled title="阶段 B3/B4 接入">调整产线</button><button class="p-btn" type="button" data-action="show-supply">打开补给地图</button></div>
-          <p class="p-lock">阶段 B3/B4 接入：加入/取消队列、工厂分配、资源缺口与效率变化。</p>`;
+        return `<p class="p-lead">民用工厂提供建造点，军用工厂分配到 5 类装备产线；以下为样例账本。</p>
+          <p class="p-callout"><b>样例战区</b>本样例夹具不运行 B4 建造、资源与军工生产；请通过主菜单「开始新战役 → 生成世界」体验生产面板的建造/军工双页签。</p>
+          <div class="p-section"><h3 class="p-section-title">建造队列 <small>样例 · 未接入</small></h3>${queue}</div>
+          <div class="p-section"><h3 class="p-section-title">军工产线 <small>样例</small></h3>${lines}</div>
+          <div class="p-actions"><button class="p-btn p-btn-red" type="button" disabled title="样例战区未启用 B4 建造与军工">调整产线</button><button class="p-btn" type="button" data-action="show-supply">打开补给地图</button></div>
+          <p class="p-lock">B4 已在生成世界启用建造队列、6 类建筑/设施与 5 条军工装备产线；样例战区保持阶段 A 夹具演示。</p>`;
       }
     },
     recruitment: {
@@ -433,7 +953,7 @@
       render() {
         const training = fixture.panels.training.map(t => `<div class="p-card"><h4>${esc(t.name)} <span class="p-tag">${esc(t.template)}</span></h4><p>预计 ${esc(t.eta)}</p><div class="p-meter-row"><span>训练进度</span><div class="p-meter is-amber"><i style="width:${t.progress}%"></i></div><b>${t.progress}%</b></div></div>`).join('');
         return `<p class="p-lead">师模板由 4 种战斗营与 3 种支援连组成，属性由模板版本、科技与法案共同计算；征兵消耗人力与装备库存。</p>
-          <p class="p-callout"><b>阶段 B5</b>${isGen() ? 'B1 生成世界沿用样例模板与训练队列，非本局结算；' : ''}模板版本、属性派生、征召训练与补员部署将在 B5 接入。</p>
+          <p class="p-callout"><b>阶段 B5</b>${isGen() ? 'B4 生成世界沿用样例模板与训练队列，非本局结算；' : ''}模板版本、属性派生、征召训练与补员部署将在 B5 接入。</p>
           <div class="p-grid-3">
             <div class="p-stat"><span>可用人力</span><b>42,800</b><small>样例</small></div>
             <div class="p-stat"><span>训练队列</span><b>2</b><small>个师</small></div>
@@ -455,20 +975,20 @@
         const shortage = fixture.supply.shortage.map(id => { const p = byProvince.get(id); return `<div class="p-row"><div><b>${esc(p.name)} <span class="p-tag is-amber">缺供</span></b><small>${esc(fixture.factions[p.controller].name)}控制 · 补给线中断或容量不足</small></div><span class="p-val is-amber">短缺</span></div>`; }).join('');
         const hubs = fixture.supply.hubs.map(id => { const p = byProvince.get(id); return `<span class="p-tag is-cyan">${esc(p.name)}</span>`; }).join(' ');
         const lead = gen
-          ? 'B1 生成世界建立了以首都为根、连接所属省区的初始补给树；青色链路仅示意控制范围，尚不计算容量与逐跳衰减。'
+          ? 'B4 生成世界建立了以首都为根、连接所属省区的初始补给树；青色链路仅示意控制范围，尚不计算容量与逐跳衰减。'
           : '补给由首都与补给枢纽经铁路和受控省区传导，逐跳衰减；断供会降低组织度恢复、补员与战斗输出。';
-        const shortageBlock = shortage || `<p class="p-lead" style="margin:0">${gen ? 'B1 尚未模拟补给消耗与断供：当前没有缺供省区（B8 接入容量、距离衰减与断路）。' : '当前没有缺供省区。'}</p>`;
+        const shortageBlock = shortage || `<p class="p-lead" style="margin:0">${gen ? 'B4 尚未模拟补给消耗与断供：当前没有缺供省区（B8 接入容量、距离衰减与断路）。' : '当前没有缺供省区。'}</p>`;
         return `<p class="p-lead">${lead}</p>
-          <p class="p-callout"><b>阶段 B8</b>补给图、断路与包围损耗将在 B8 接入。${gen ? '当前补给链路为 B1 初始树占位。' : '此处可实际操作：打开补给地图模式并定位缺供省区。'}</p>
+          <p class="p-callout"><b>阶段 B8</b>补给图、断路与包围损耗将在 B8 接入。${gen ? '当前补给链路为 B4 初始树占位。' : '此处可实际操作：打开补给地图模式并定位缺供省区。'}</p>
           <div class="p-grid-3">
-            <div class="p-stat"><span>补给枢纽</span><b>${fixture.supply.hubs.length}</b><small>${gen ? 'B1 初始' : '样例'}</small></div>
+            <div class="p-stat"><span>补给枢纽</span><b>${fixture.supply.hubs.length}</b><small>${gen ? 'B4 初始' : '样例'}</small></div>
             <div class="p-stat"><span>铁路线路</span><b>${fixture.supply.routes.length}</b><small>条</small></div>
             <div class="p-stat"><span>缺供省区</span><b>${fixture.supply.shortage.length}</b><small>${gen ? 'B8 接入' : '红色斜线'}</small></div>
           </div>
-          <div class="p-section"><h3 class="p-section-title">缺供省区 <small>${gen ? 'B1 未模拟断供' : '样例'}</small></h3>${shortageBlock}</div>
+          <div class="p-section"><h3 class="p-section-title">缺供省区 <small>${gen ? 'B4 未模拟断供' : '样例'}</small></h3>${shortageBlock}</div>
           <div class="p-section"><h3 class="p-section-title">补给枢纽 <small>菱形标记</small></h3><p class="p-lead" style="margin:0">${hubs || '<span class="p-tag">无</span>'}</p></div>
           <div class="p-actions"><button class="p-btn p-btn-red" type="button" data-action="show-supply">打开补给地图</button><button class="p-btn" type="button" disabled title="阶段 B8 接入">新建补给枢纽</button></div>
-          <p class="p-lock">阶段 B8 接入：补给容量、距离衰减、断路与断供惩罚；${gen ? 'B1 生成世界仅含初始补给树示意。' : '真实补给网络尚不存在。'}</p>`;
+          <p class="p-lock">阶段 B8 接入：补给容量、距离衰减、断路与断供惩罚；${gen ? 'B4 生成世界仅含初始补给树示意。' : '真实补给网络尚不存在。'}</p>`;
       }
     },
     diplomacy: {
@@ -480,7 +1000,7 @@
         const enemy = fixture.factions[1], neutral = fixture.factions[2];
         const others = fixture.factions.slice(1);
         const lead = gen
-          ? `当前为 B1 生成世界：${esc(me.name)} 与其余 ${others.length} 个势力并立。战争状态、关系、阵营、通行权与贸易尚未模拟（B9/C2 接入），以下为静态名册。`
+          ? `当前为 B4 生成世界：${esc(me.name)} 与其余 ${others.length} 个势力并立。战争状态、关系、阵营、通行权与贸易尚未模拟（B9/C2 接入），以下为静态名册。`
           : '当前样例战局中，阿斯特兰王国与瑟兰共同体处于交战状态；奥兰公国武装中立。阶段 C2 将扩展关系、阵营、通行权与贸易。';
         const relationRows = gen
           ? `<div class="p-row"><div><b>${esc(me.name)} <span class="p-tag is-cyan">本国</span></b><small>${esc(me.ruler)} · ${esc(me.ideology)}</small></div><span class="p-val">执掌中</span></div>` +
@@ -507,10 +1027,11 @@
       render() {
         const gen = isGen();
         const me = fixture.factions[0] || { name: '—' };
+        const simNow = gen && state.sim && politics ? `${politics.dateLabel(state.sim.clock)} ${politics.timeLabel(state.sim.clock)}` : '第 1 日 06:00';
         return `<p class="p-lead">阶段 B10 将提供 3 个轮换自动档与 JSON 手动导出/导入；存档保存世界规模/势力/种子与已生成世界，读档不重新生成。</p>
-          <p class="p-callout"><b>阶段 B10</b>当前 B1 进度不会写入浏览器存储；刷新页面即回到开场主菜单，不保存对局。</p>
+          <p class="p-callout"><b>阶段 B10</b>当前 B4 进度（含时钟、政治、科研、建造与军工生产状态）不会写入浏览器存储；刷新页面即回到开场主菜单，不保存对局。</p>
           <div class="p-section"><h3 class="p-section-title">自动档槽位 <small>示意</small></h3>
-            <div class="p-row"><div><b>槽位 01 · 当前${gen ? '对局' : '样例'}</b><small>${gen ? `第 1 日 · ${esc(me.name)} · B1 生成世界（未保存）` : '第 47 日 · 阿斯特兰王国 · 阶段 A 原型（未保存）'}</small></div><span class="p-tag is-amber">不写入</span></div>
+            <div class="p-row"><div><b>槽位 01 · 当前${gen ? '对局' : '样例'}</b><small>${gen ? `${esc(simNow)} · ${esc(me.name)} · B4 实时政治与军工（未保存）` : '第 47 日 · 阿斯特兰王国 · 阶段 A 原型（未保存）'}</small></div><span class="p-tag is-amber">不写入</span></div>
             <div class="p-row"><div><b>槽位 02</b><small>阶段 B10 接入</small></div><span class="p-tag">未启用</span></div>
             <div class="p-row"><div><b>槽位 03</b><small>阶段 B10 接入</small></div><span class="p-tag">未启用</span></div>
           </div>
@@ -520,19 +1041,62 @@
     }
   };
 
+  function updateDrawerFooter() {
+    const foot = document.querySelectorAll('#drawer .drawer-foot span');
+    if (foot.length < 2) return;
+    if (isGen()) {
+      if (state.panel === 'politics' && state.sim) {
+        foot[0].textContent = '阶段 B2 · 政治与法案';
+        foot[1].textContent = '小时时钟/日结已运行 · C1 深化';
+      } else if (state.panel === 'research' && state.sim) {
+        foot[0].textContent = '阶段 B3 · 科研与科技树';
+        foot[1].textContent = '34 项科技 · 按日推进 · B4/B5 消费解锁';
+      } else if (state.panel === 'production' && state.sim) {
+        foot[0].textContent = state.productionTab === 'military' ? '阶段 B4 · 军工生产与装备库存' : '阶段 B4 · 建造与设施';
+        foot[1].textContent = state.productionTab === 'military' ? '5 条装备产线 · 军用工厂分配/撤回 · 效率与资源配方' : '民用工厂建造队列 · 军工产线已接入';
+      } else {
+        foot[0].textContent = '阶段 B4 · 生成世界';
+        foot[1].textContent = '样例面板占位 · 规则按后续阶段接入';
+      }
+    } else {
+      foot[0].textContent = '阶段 A · 原型壳层';
+      foot[1].textContent = '样例数据，非正式对局';
+    }
+  }
+  function renderOpenDrawerBody(focusKey) {
+    const def = panelDefs[state.panel]; if (!def) return false;
+    const bodyEl = $('drawerBody');
+    const scroll = bodyEl.scrollTop;
+    bodyEl.innerHTML = def.render();
+    bodyEl.scrollTop = scroll;
+    updateDrawerFooter();
+    if (focusKey) {
+      const el = bodyEl.querySelector(`[data-focus-key="${focusKey}"]`);
+      if (el && !el.disabled) { el.focus({ preventScroll: true }); return true; }
+    }
+    return false;
+  }
+  function refreshOpenDrawerBody(preserveOrKey) {
+    if (!state.panel) return;
+    const active = document.activeElement;
+    const hadFocusInBody = !!(active && $('drawerBody').contains(active));
+    let key = typeof preserveOrKey === 'string' ? preserveOrKey : null;
+    if (preserveOrKey === true && active && active.dataset && active.dataset.focusKey) key = active.dataset.focusKey;
+    const focused = renderOpenDrawerBody(key);
+    if (!focused && hadFocusInBody) {
+      const close = $('drawer').querySelector('.drawer-close');
+      if (close) close.focus({ preventScroll: true });
+    }
+  }
   function openPanel(key, opts) {
     opts = opts || {};
     const def = panelDefs[key]; if (!def) return;
     panelTrigger = opts.trigger || (opts.silent ? null : document.activeElement);
     state.panel = key;
+    state.lawPreview = null;
     $('drawerKicker').textContent = def.kicker;
     $('drawerTitle').textContent = def.title;
-    $('drawerBody').innerHTML = def.render();
-    const foot = document.querySelectorAll('#drawer .drawer-foot span');
-    if (foot.length >= 2) {
-      foot[0].textContent = isGen() ? '阶段 B1 · 生成世界' : '阶段 A · 原型壳层';
-      foot[1].textContent = isGen() ? '样例面板占位 · 规则从 B2 接入' : '样例数据，非正式对局';
-    }
+    renderOpenDrawerBody();
     $('drawer').hidden = false;
     document.body.classList.add('drawer-open');
     document.querySelectorAll('.rail-btn').forEach(b => b.setAttribute('aria-expanded', String(b.dataset.panel === key)));
@@ -548,6 +1112,7 @@
     if ($('drawer').hidden) return;
     $('drawer').hidden = true;
     state.panel = null;
+    state.lawPreview = null;
     document.body.classList.remove('drawer-open');
     document.querySelectorAll('.rail-btn').forEach(b => b.setAttribute('aria-expanded', 'false'));
     if (!opts.silent && panelTrigger && document.contains(panelTrigger) && !panelTrigger.disabled && !panelTrigger.closest('[inert]')) {
@@ -567,11 +1132,11 @@
   function worldSheet() {
     const inSession = state.mode === 'playing' || state.mode === 'sample';
     return {
-      kicker: 'NEW CAMPAIGN · WORLD SETUP (B1)',
+      kicker: 'NEW CAMPAIGN · WORLD SETUP (B4)',
       title: '新战役：设定你的大世界',
       body: `
-        <p class="sheet-lead">世界规模、势力数量、大陆形态、资源、难度与种子由你在开局前决定。B1 已接入确定性生成器：同配置 + 同种子复现同一世界；生成后进入全屏预览并选择你要执掌的势力。</p>
-        ${inSession ? '<p class="p-callout" style="margin:8px 0 0"><b>注意</b>开始新世界会替换当前 B1 对局且不保存（存档在 B10 接入）；点「返回」则保留当前对局。</p>' : ''}
+        <p class="sheet-lead">世界规模、势力数量、大陆形态、资源、难度与种子由你在开局前决定。B4 保留确定性生成器并接入了时钟、政治/法案、科研/建造/资源与军工生产：同配置 + 同种子复现同一世界；生成后进入全屏预览并选择你要执掌的势力。</p>
+        ${inSession ? '<p class="p-callout" style="margin:8px 0 0"><b>注意</b>开始新世界会替换当前 B4 对局且不保存（存档在 B10 接入）；点「返回」则保留当前对局。</p>' : ''}
         <div class="field-group">
           <div class="field-head"><h3>世界规模</h3><span>四档规模 · 巨型世界为多大陆特大型世界</span></div>
           <div class="opt-grid opt-four">
@@ -603,7 +1168,7 @@
             </div>
           </div>
           <div class="field-group">
-            <div class="field-head"><h3>难度</h3><span>B1 记录配置 · 修正后续接入</span></div>
+            <div class="field-head"><h3>难度</h3><span>B4 记录配置 · 修正后续接入</span></div>
             <div class="opt-grid opt-three">
               ${presets.difficulties.map(d => optCard('difficulty', d.id, state.setup.difficulty, d.label, d.sub, d.note)).join('')}
             </div>
@@ -611,16 +1176,16 @@
         </div>
         <div class="summary-strip"><span>当前世界蓝图</span><strong data-summary>${esc(setupSummary())}</strong></div>
         <div class="gen-result" id="worldSummaryResult" hidden></div>
-        <p class="fine-print">巨型世界固定为 3–5 块大小不一的大陆隔海相望，每块大陆至少 2 个势力且内部陆地连通；B1 跨陆不可通行，海军登陆与跨海投送在阶段 C4 接入。经济、法案、科研、生产、战斗、AI 与存档从 B2 起接入。</p>`,
+        <p class="fine-print">巨型世界固定为 3–5 块大小不一的大陆隔海相望，每块大陆至少 2 个势力且内部陆地连通；B4 跨陆不可通行，海军登陆与跨海投送在阶段 C4 接入。时钟、政治/法案、科研/建造、资源产出与军工生产已接入；征兵 B5、战斗 B6/B7、AI/事件 B9 与存档 B10 接入。</p>`,
       foot: `<button class="p-btn p-btn-ghost" type="button" data-close-sheet>返回</button><button class="p-btn p-btn-red" type="button" data-action="world-generate">生成世界并预览</button>`
     };
   }
   function settingsSheet() {
     const row = (key, title, desc) => `<div class="pref-row"><div><b>${title}</b><small>${desc}</small></div><button class="switch" type="button" role="switch" aria-checked="${state.prefs[key]}" data-pref="${key}" aria-label="${title}"><span></span></button></div>`;
     return {
-      kicker: 'DISPLAY PREFERENCES · B1',
+      kicker: 'DISPLAY PREFERENCES · B4',
       title: '显示与动态效果',
-      body: `<p class="sheet-lead">以下开关会立即作用于当前界面，用于检查不同信息密度与动效条件下的可用性；B1 不写入偏好文件，偏好持久化在阶段 B10 接入。</p>
+      body: `<p class="sheet-lead">以下开关会立即作用于当前界面，用于检查不同信息密度与动效条件下的可用性；B4 不写入偏好文件，偏好持久化在阶段 B10 接入。</p>
         <div class="pref-list">
           ${row('reduced', '减少动态效果', '停用兵牌脉冲、箭头流动、抽屉与面板过渡；画面保留静态态势')}
           ${row('compact', '紧凑界面', '收紧顶栏、抽屉与列表间距，接近较小的桌面窗口')}
@@ -633,35 +1198,38 @@
   }
   function helpSheet() {
     return {
-      kicker: 'FIELD MANUAL · STAGE B1',
-      title: '操作与阶段 B1 说明',
-      body: `<p class="sheet-lead">当前是 P3 / 阶段 B1：在阶段 A「铁幕夜哨」（D 铁幕公报主题配色 × B 午夜作战室发光兵牌）界面壳层上接入真实可配置世界生成、世界预览与势力选择。地图与数值来自 B1 生成世界或 16 省区原创样例夹具。</p>
-        <p class="p-callout"><b>重要边界</b>B1 只生成开局世界与初始态：不运行时钟推进、经济、法案、科研、生产、征兵、战斗、AI、外交或存档；带删除线的按钮均写明未接入原因，生成世界后的抽屉面板为样例占位。</p>
-        <div class="p-section"><h3 class="p-section-title">当前可操作 <small>真实 B1 流程</small></h3>
-          <div class="p-row"><div><b>开始新战役</b><small>四档规模（小型约 72 / 标准约 144 / 大型约 360 原巨型规模 / 巨型约 600 多大陆）、势力数量（随规模收紧 4–6 / 6–10 / 10–16 / 16–24）、大陆形态、资源、难度与种子（1–24 字符，可留空随机）。同配置 + 同种子复现同一世界。</small></div></div>
-          <div class="p-row"><div><b>世界预览与选势力</b><small>生成后进入全屏预览：可拖动、缩放、悬停/选中省区；右侧列出全部势力（旗帜色块、意识形态、首都、省区数）。点击卡片或 ↑↓/Home/End 切换、Enter 选择；「返回修改」保留当前参数，「换种子重生成」刷新世界，「开始」以所选势力进入米白我方、其余 AI 的开局。</small></div></div>
-          <div class="p-row"><div><b>进入样例战区</b><small>保留阶段 A 的 16 省区夹具演示，用于对照与验收界面壳层（不含正式规则）。</small></div></div>
-          <div class="p-row"><div><b>沙盘地图</b><small>拖动平移、滚轮缩放、点击省区/兵牌选中；选中的己方兵牌联动集团军；地形 / 控制 / 补给三种模式，B1 生成世界的控制模式以米白标出我方、其余色块为其势力，补给模式绘出首都初始补给树。</small></div></div>
-          <div class="p-row"><div><b>战区编制与作战计划栏</b><small>切换集团军、切换准备/执行/暂停的原型状态（仅界面态）；现场警报可定位省区与模式。</small></div></div>
-          <div class="p-row"><div><b>抽屉面板与显示设置</b><small>政治/科研/生产/征兵/后勤/外交/存档展示信息结构与禁用原因；后勤面板可打开补给地图；显示设置即时生效。</small></div></div>
+      kicker: 'FIELD MANUAL · STAGE B4',
+      title: '操作与阶段 B4 说明',
+      body: `<p class="sheet-lead">当前是 P3 / 阶段 B4：在阶段 A「铁幕夜哨」界面、B1 世界生成、B2 时钟/政治/法案与 B3 科技/建造/资源之上，接入 5 条军工装备产线、军用工厂分配与撤回、效率爬升与重置、资源配方消耗/停摆和装备共享库存。地图与数值来自 B4 生成世界；16 省区样例夹具仅作阶段 A 对照。</p>
+        <p class="p-callout"><b>重要边界</b>B4 已运行时钟、政治/法案、科研、建造、资源产出与军工生产；征兵/编制 B5、命令与战斗 B6/B7、补给网络 B8、AI/事件/胜负 B9、存档 B10 尚未接入，相关抽屉保持样例占位并写明未接入原因。带删除线的按钮均不可用。</p>
+        <div class="p-section"><h3 class="p-section-title">当前可操作 <small>真实 B4 流程</small></h3>
+          <div class="p-row"><div><b>开始新战役</b><small>四档规模（72/144/360/600 省区）、势力数量随规模夹紧、大陆形态、资源、难度与种子（1–24 字符）。同配置 + 同种子复现同一世界；生成后在预览中选择任一势力开始。</small></div></div>
+          <div class="p-row"><div><b>时钟与固定日结</b><small>开局默认暂停；Space 暂停/继续，1–5 档（1/2/4/8/16 模拟小时/秒）。逢 24:00 日界固定顺序结算：科研推进 → 建造队列 → 资源产出 → 军工生产 → 政治（PP/稳定/战支）。1 档与 5 档到同一小时的状态与事件流一致。</small></div></div>
+          <div class="p-row"><div><b>政治与法案</b><small>政治面板查看 PP/稳定/战支与日率、执政联盟/意识形态修正、征兵/经济各 4 档法案；先预览再确认颁布，消耗 PP、进入冷却、旧效果即时移除，禁用原因可见。</small></div></div>
+          <div class="p-row"><div><b>科研与科技树</b><small>科研面板显示研究槽（初始 2，工业科技「工业实验室 I/II」可扩至 4）、每日科研点与已完成科技。34 项科技分 5 类（步 7/炮 6/装 7/工 8/学说 6）：从「可立即研究」开始研究或取消（进度不返还）；前置未满足或槽位已满时禁用并注明原因；完成立即生效、只记录一次并提示。</small></div></div>
+          <div class="p-row"><div><b>生产与建造</b><small>生产面板分「建造与设施 / 军工生产」两个页签。建造页：民用/军用工厂、每日建造点（每民用工厂 5 点 × 法案/意识形态/科技修正）、建造队列与地区/省区项目；队列按顺序自动投入（可上移/下移/暂停/继续）；取消需确认并返还已投入的 50%（转为返还建造点结余）。地区工程：民用工厂、军用工厂（占工厂槽）、基础设施（最高 5 级，每级本地区效率 +5%）；省区设施：铁路（需相邻首都/枢纽/铁路）、要塞（最高 3 级）、补给枢纽（首都/已有枢纽不可重复）。</small></div></div>
+          <div class="p-row"><div><b>军工生产与装备库存</b><small>军工页：5 条固定产线（步兵装备 8/厂、支援装备 5/厂、火炮 5/厂、轻型装甲 5/厂、运输车 6/厂），用「+1 厂 / −1 厂 / 全部撤回」把军用工厂在产线间分配；每条产线显示效率与上限、资源配方与覆盖/缺口、预计日产出与装备库存。效率从 30% 起每日 +5%，上限 75% + 工厂产出修正（夹在 30–100%）；库存覆盖不足按比例缩减产出并压低有效上限，资源为 0 时停摆；撤回全部工厂后效率重置为 30%。每日消耗战略资源，产出进入国家共享装备库存（上限 99999）。</small></div></div>
+          <div class="p-row"><div><b>战略资源</b><small>顶栏与军工页签显示钢铁/燃料/橡胶/稀有金属库存、日产、军工消耗与净变化：来自己方省区资源标记 × 资源丰度系数（匮乏 ×0.5 / 标准 ×1 / 丰沛 ×2），上限 2000，低于警戒线或军工出现缺口时显示短缺预警。</small></div></div>
+          <div class="p-row"><div><b>沙盘地图 / 战区 / 计划栏</b><small>拖动/缩放/点选、三地图模式、集团军切换与警报定位、计划栏三态（仅 UI 原型状态）保持可用；地图与兵牌为基础层。</small></div></div>
+          <div class="p-row"><div><b>进入样例战区</b><small>保留阶段 A 的 16 省区夹具演示（不运行 B2/B3/B4 规则，仅界面与交互对照）。</small></div></div>
         </div>
         <div class="p-section"><h3 class="p-section-title">后续接入 <small>按路线图</small></h3>
-          <div class="p-row"><div><b>B2–B5</b><small>时钟经济、法案/科研、建造生产、征兵编制；B6–B10 命令战斗、AI、补给、外交、存档；C 阶段扩展跨海投送、海军、空域等。</small></div></div>
+          <div class="p-row"><div><b>B5–B10</b><small>B5 师模板、征兵训练与装备消耗、B6–B7 命令/战斗、B8 补给与包围、B9 AI/事件/胜负、B10 存档与教程；C 阶段扩展聚焦、外交、空域、海军登陆等。</small></div></div>
         </div>
         <div class="p-section"><h3 class="p-section-title">快捷键 <small>输入框与预览中按提示</small></h3>
           <dl class="p-key-list">
-            <dt><span class="p-kbd">Space</span></dt><dd>暂停 / 恢复（仅原型状态，不推进时钟）</dd>
-            <dt><span class="p-kbd">1</span> … <span class="p-kbd">5</span></dt><dd>设置时间速度档</dd>
+            <dt><span class="p-kbd">Space</span></dt><dd>暂停 / 恢复时钟（样例战区仅切换界面状态）</dd>
+            <dt><span class="p-kbd">1</span> … <span class="p-kbd">5</span></dt><dd>时间速度档（1/2/4/8/16 模拟小时/秒）</dd>
             <dt><span class="p-kbd">M</span></dt><dd>循环切换地形 / 控制 / 补给地图模式</dd>
             <dt><span class="p-kbd">WASD</span> / 方向键</dt><dd>平移地图视角</dd>
             <dt><span class="p-kbd">+</span> / <span class="p-kbd">−</span></dt><dd>以地图安全区中心缩放</dd>
             <dt><span class="p-kbd">Home</span></dt><dd>复位镜头至全图适配</dd>
-            <dt><span class="p-kbd">Esc</span></dt><dd>关闭对话框 / 抽屉、取消选中省区；世界预览中返回世界设定</dd>
-            <dt><span class="p-kbd">↑</span> / <span class="p-kbd">↓</span> / <span class="p-kbd">Enter</span></dt><dd>世界预览中切换并选择执掌势力</dd>
-            <dt><span class="p-kbd">右键省区</span></dt><dd>查看该省区在 B6/B7/B9 将接入的命令类别（B1 不执行真实命令）</dd>
+            <dt><span class="p-kbd">Esc</span></dt><dd>关闭对话框 / 抽屉 / 确认框、取消选中省区；世界预览中返回世界设定</dd>
+            <dt><span class="p-kbd">↑</span> / <span class="p-kbd">↓</span> / <span class="p-kbd">Enter</span></dt><dd>世界预览切换势力；面板按钮 Tab/Enter 操作（法案预览、科研、建造队列、军工产线）</dd>
+            <dt><span class="p-kbd">右键省区</span></dt><dd>查看该省区在 B6/B7/B9 将接入的命令类别（B4 不执行真实命令）</dd>
           </dl>
         </div>
-        <p class="fine-print">验收路径：主菜单 → 开始新战役 → 设定并生成世界 → 预览并选择势力 → 开始；阶段 B1 完成后仍需 B2–B11 全部验收才会进入 Gate B。</p>`,
+        <p class="fine-print">验收路径：开始新战役 → 生成并选势力 → 推进时钟 → 科研面板开始研究直至完成 → 生产面板加入地区/省区项目并推进日结 → 切换「军工生产」页签分配/撤回军用工厂并推进日结 → 查看效率爬升、资源消耗、装备库存、短缺/停摆与队列完成。B4 完成后仍需 B5–B11 全部验收才会进入 Gate B。</p>`,
       foot: `<button class="p-btn p-btn-red" type="button" data-close-sheet>知道了</button>`
     };
   }
@@ -715,6 +1283,39 @@
     const dlg = $('sheetDialog');
     if (dlg && dlg.open) dlg.close();
   }
+  function openConfirm(opts) {
+    const dlg = $('confirmDialog'); if (!dlg) return;
+    if (dlg.open) dlg.close();
+    confirmTrigger = document.activeElement;
+    confirmAction = opts.onOk || null;
+    state.confirmOpen = true;
+    $('confirmKicker').textContent = opts.kicker || 'CONFIRM ACTION';
+    $('confirmTitle').textContent = opts.title || '确认操作';
+    $('confirmBody').innerHTML = opts.body || '';
+    $('confirmFoot').innerHTML = `<button class="p-btn p-btn-ghost" type="button" data-confirm-cancel>${esc(opts.cancelLabel || '取消')}</button><button class="p-btn p-btn-red" type="button" data-confirm-ok>${esc(opts.okLabel || '确认')}</button>`;
+    dlg.showModal();
+    const cancel = dlg.querySelector('[data-confirm-cancel]');
+    if (cancel) cancel.focus({ preventScroll: true });
+    announce((opts.title || '确认操作') + '。默认焦点在取消按钮。');
+  }
+  function closeConfirm() {
+    const dlg = $('confirmDialog');
+    if (dlg && dlg.open) dlg.close();
+    state.confirmOpen = false;
+    confirmAction = null;
+  }
+  function onConfirmClose() {
+    const trigger = confirmTrigger; confirmTrigger = null;
+    state.confirmOpen = false; confirmAction = null;
+    if (trigger && document.contains(trigger) && !trigger.disabled && !trigger.closest('[inert]')) {
+      trigger.focus({ preventScroll: true });
+    } else if (state.panel) {
+      const close = $('drawer').querySelector('.drawer-close');
+      if (close) close.focus({ preventScroll: true });
+    } else if (map) {
+      $('map').focus({ preventScroll: true });
+    }
+  }
   function applyPrefs(opts) {
     const b = document.body;
     b.classList.toggle('is-reduced', state.prefs.reduced);
@@ -753,7 +1354,7 @@
     if (!selected) return '请选择一个势力：点击卡片，或按 ↑ / ↓ 切换后 Enter 确认。开始后你执掌米白势力，其余势力转为 AI。';
     const cap = byProvince.get(selected.capital);
     const armyCount = (p.armiesAll || []).filter(a => a.factionId === selected.id).length;
-    return `已选：${selected.name}（${selected.ideology} · ${selected.rulerTitle || selected.ruler}）。首都 ${cap ? cap.name : selected.capital} · ${selected.provinceCount} 省区 · ${armyCount} 个初始集团军。开始后你执掌米白，其余 ${p.factions.length - 1} 个势力转为 AI；经济、科研、生产、战斗与 AI 规则从 B2 接入。`;
+    return `已选：${selected.name}（${selected.ideology} · ${selected.rulerTitle || selected.ruler}）。首都 ${cap ? cap.name : selected.capital} · ${selected.provinceCount} 省区 · ${armyCount} 个初始集团军。开始后你执掌米白，其余 ${p.factions.length - 1} 个势力转为 AI；B4 将启用小时时钟、政治/法案、科研/建造、资源产出与军工生产，征兵/战斗/AI/存档从 B5/B6/B9/B10 接入。`;
   }
   function updatePreviewSelectionUI(hintOverride) {
     const p = state.previewWorld, listEl = $('wpFactionList'); if (!p || !listEl) return;
@@ -777,7 +1378,7 @@
     const k = p.meta.continentCount || 1;
     const continentSizes = (p.meta.continentSizes || []).slice().sort((a, b) => b - a);
     $('wpSummary').textContent = `${size.label}（约 ${size.provinces} 省区）· 实生成 ${p.meta.provinceCount} 省区 · ${p.factions.length} 势力 · ${land.label}${k > 1 ? ` · ${k} 块大陆（省区 ${continentSizes.join(' / ')}）` : ' · 单块大陆'} · 资源${res.label} · ${diff.label} · 种子 ${cfg.seed}`;
-    $('wpStats').textContent = '同配置 + 同种子可复现同一世界 · B1 仅生成地形 / 省区 / 势力 / 初始兵牌与补给树；经济、科研、生产、战斗与 AI 从 B2 起接入 · 跨海作战 C4 接入';
+    $('wpStats').textContent = '同配置 + 同种子可复现同一世界 · 世界生成/预览不限时；开局后 B4 小时时钟、政治/法案、34 项科技、建造队列、4 种资源产出与 5 条军工产线运行；征兵 B5、战斗 B6/B7 与 AI B9 接入 · 跨海作战 C4 接入';
     $('wpFactionCount').textContent = `${p.factions.length} 个可选 · 种子 ${cfg.seed}`;
     const listEl = $('wpFactionList');
     listEl.innerHTML = p.factions.map((f, i) => {
@@ -811,9 +1412,14 @@
       selectedProvince: state.selectedProvince,
       selectedCounter: state.selectedCounter,
       selectedArmy: state.selectedArmy,
-      mapMode: state.mapMode
+      mapMode: state.mapMode,
+      sim: state.sim,
+      speed: state.speed
     };
     state.worldOrigin = fromMode;
+    stopTicker();
+    state.sim = null;
+    state.lawPreview = null;
     state.previewWorld = preview;
     state.previewSelectedId = null;
     state.mode = 'preview'; // 先切模式，确保 dialog close 事件不抢焦点
@@ -867,6 +1473,7 @@
     clearHover();
     const origin = restore ? restore.mode : 'menu';
     if (origin === 'menu' || !restore) {
+      detachSim();
       state.mode = 'menu'; state.menuOpen = true;
       $('startMenu').hidden = false;
       document.body.classList.add('is-menu-open');
@@ -893,6 +1500,10 @@
     state.mapMode = restore.mapMode || 'control';
     state.mode = origin;
     state.menuOpen = false;
+    state.sim = restore.sim || null;
+    state.lawPreview = null;
+    state.speed = state.sim ? state.sim.speed : (restore.speed || 0);
+    updateSpeedButtons();
     $('startMenu').hidden = true;
     document.body.classList.remove('is-menu-open');
     const app = $('app'); app.inert = false; app.removeAttribute('inert');
@@ -903,6 +1514,7 @@
     const legend = $('modeLegend'); if (legend) legend.textContent = modeNote(state.mapMode);
     syncHud(); renderArmies(); renderAlerts(); updateCommandBar(); updateProvinceCard();
     map.setState({ hover: null, selected: state.selectedProvince, selectedArmy: state.selectedArmy, selectedCounter: state.selectedCounter });
+    if (state.sim && state.mode === 'playing' && state.sim.speed > 0) startTicker();
     const trig = state.worldTriggerEl && document.contains(state.worldTriggerEl) ? state.worldTriggerEl : null;
     openSheet('world', { trigger: trig, silent: true });
     announce('已返回世界设定，可调整参数后重新生成。');
@@ -912,13 +1524,21 @@
     if (!p) return;
     if (!id) { $('wpHint').textContent = '请先选择一个势力，再开始对局。'; announce('请先选择一个势力。'); return; }
     if (!worldgen) { $('wpHint').textContent = '世界生成器未加载，无法开始。'; return; }
-    let active;
-    try { active = worldgen.composeActiveWorld(p, id, SAMPLE_WORLD.panels); }
-    catch (err) {
+    let active, sim;
+    try {
+      active = worldgen.composeActiveWorld(p, id, SAMPLE_WORLD.panels);
+      sim = simState.create(active);
+    } catch (err) {
       const msg = '开局失败：' + (err && err.message ? err.message : '未知错误');
       $('wpHint').textContent = msg; announce(msg); return;
     }
+    stopTicker();
     state.activeWorld = active;
+    state.sim = sim;
+    state.lawPreview = null;
+    state.productionTab = 'construction';
+    state.speed = 0; state.lastSpeed = 1;
+    updateSpeedButtons();
     state.previewWorld = null; state.previewSelectedId = null; state.previewRestore = null; state.worldOrigin = null; state.worldTriggerEl = null;
     hidePreviewLayer();
     $('startMenu').hidden = true;
@@ -937,8 +1557,8 @@
     if (firstArmy) selectArmy(firstArmy.id, { silent: true });
     else { clearProvince(); updateCommandBar(); }
     const me = active.factions[0], k = active.meta.continentCount || 1;
-    const msg = `已执掌${me.name}并开局：${active.meta.provinceCount} 省区 / ${active.factions.length} 势力${k > 1 ? ` / ${k} 块大陆` : ''} · B1 生成世界（规则与存档从 B2 接入）`;
-    toast(msg, 3800);
+    const msg = `已执掌${me.name}并开局：${active.meta.provinceCount} 省区 / ${active.factions.length} 势力${k > 1 ? ` / ${k} 块大陆` : ''} · B4 已启用时钟、政治/法案、科研/建造、资源与军工生产（按 Space 或 1–5 推进时间）`;
+    toast(msg, 4400);
     announce(msg + '。');
     $('map').focus({ preventScroll: true });
   }
@@ -977,7 +1597,7 @@
       state.prefs[key] = !state.prefs[key];
       applyPrefs({ announce: true });
       refreshSheetPrefs();
-      toast(`${t.closest('.pref-row').querySelector('b').textContent}：${state.prefs[key] ? '已开启' : '已关闭'}（B1 仅当前会话生效）`, 2200);
+      toast(`${t.closest('.pref-row').querySelector('b').textContent}：${state.prefs[key] ? '已开启' : '已关闭'}（B4 仅当前会话生效）`, 2200);
       return;
     }
     const action = t.dataset.action;
@@ -986,7 +1606,7 @@
     } else if (action === 'reset-prefs') {
       state.prefs.reduced = mediaReduced; state.prefs.compact = false; state.prefs.contrast = false;
       applyPrefs({ announce: true }); refreshSheetPrefs();
-      toast('显示偏好已恢复默认（B1 仅当前会话生效）', 2200);
+      toast('显示偏好已恢复默认（B4 仅当前会话生效）', 2200);
     }
   }
   function onDialogInput(e) {
@@ -1012,6 +1632,149 @@
     } else if (map) {
       $('map').focus({ preventScroll: true });
     }
+  }
+
+  function confirmLawAction() {
+    if (!state.sim || !state.lawPreview || !commands) return;
+    const preview = state.lawPreview;
+    const res = commands.dispatch(state.sim, {
+      type: 'law.enact', countryId: state.sim.playerId, category: preview.category, lawId: preview.lawId
+    });
+    if (!res.ok) {
+      const reason = (res.params && res.params.reason) || res.code;
+      state.lawPreview = null;
+      refreshOpenDrawerBody(`law:${preview.category}:${preview.lawId}`);
+      toast(`无法颁布：${reason}`, 3200);
+      announce(`无法颁布：${reason}。`);
+      return;
+    }
+    const ev = res.events[0];
+    state.lawPreview = null;
+    syncHud();
+    const active = document.activeElement;
+    const focusInBody = !!(active && $('drawerBody').contains(active));
+    renderOpenDrawerBody();
+    if (focusInBody) {
+      const close = $('drawer').querySelector('.drawer-close');
+      if (close) close.focus({ preventScroll: true });
+    }
+    const me = playerCountry();
+    const r = politics.rates(me);
+    const msg = `已颁布「${ev.label}」：PP ${ev.ppBefore} → ${ev.ppAfter}（消耗 ${ev.cost}）；即时 稳定 ${ev.stabilityBefore} → ${ev.stabilityAfter}、战支 ${ev.warSupportBefore} → ${ev.warSupportAfter}；每日 PP 现为 ${fmtSigned(r.ppDaily)}（稳定/意识形态/法案重算）；冷却至第 ${ev.lockedUntil} 日。`;
+    toast(msg, 5200);
+    announce(msg);
+  }
+
+  function activeFocusKey() {
+    const a = document.activeElement;
+    return a && a.dataset ? (a.dataset.focusKey || null) : null;
+  }
+  function researchAction(cmdType, techId) {
+    if (!state.sim || !isPlayingSim() || !commands) return;
+    const res = commands.dispatch(state.sim, { type: cmdType, countryId: state.sim.playerId, techId });
+    if (!res.ok) {
+      const reason = (res.params && res.params.reason) || res.code;
+      toast(`无法执行：${reason}`, 3000); announce(`无法执行：${reason}。`);
+      return;
+    }
+    const ev = res.events[0];
+    syncHud();
+    const focusKey = cmdType === 'research.start' ? `research-cancel:${techId}` : `research-start:${techId}`;
+    refreshOpenDrawerBody(focusKey);
+    const msg = cmdType === 'research.start'
+      ? `已开始研究「${ev.name}」：占用研究槽 ${ev.slotsUsed}/${ev.slots}，每槽每日 +${ev.rate.toFixed(2)} 点（成本 ${ev.cost} 点）。`
+      : `已取消研究「${ev.name}」：已投入 ${ev.progressLost.toFixed(1)} 点进度不返还，研究槽 ${ev.slotsUsed}/${ev.slots}。`;
+    toast(msg, 4200); announce(msg);
+  }
+  function constructionAction(action, projectId, dir) {
+    if (!state.sim || !isPlayingSim() || !commands) return;
+    const beforeFocus = activeFocusKey();
+    let cmd;
+    if (action === 'pause') cmd = { type: 'construction.pause', countryId: state.sim.playerId, projectId };
+    else if (action === 'resume') cmd = { type: 'construction.resume', countryId: state.sim.playerId, projectId };
+    else if (action === 'move') cmd = { type: 'construction.move', countryId: state.sim.playerId, projectId, direction: Number(dir) };
+    else return;
+    const res = commands.dispatch(state.sim, cmd);
+    if (!res.ok) {
+      const reason = (res.params && res.params.reason) || res.code;
+      toast(`无法执行：${reason}`, 3000); announce(`无法执行：${reason}。`);
+      return;
+    }
+    const ev = res.events[0];
+    syncHud();
+    const focusKey = action === 'move' ? beforeFocus : `bq-pause:${projectId}`;
+    refreshOpenDrawerBody(focusKey);
+    const msg = action === 'pause'
+      ? `已暂停建造「${ev.label}」；日结将跳过该项并继续处理后续项目。`
+      : action === 'resume'
+        ? `已恢复建造「${ev.label}」；将在下一次日结恢复消耗建造点。`
+        : `已移动「${ev.label}」：队列第 ${ev.from + 1} 位 → 第 ${ev.to + 1} 位。`;
+    toast(msg, 3600); announce(msg);
+  }
+  function confirmConstructionCancel(projectId) {
+    if (!state.sim || !isPlayingSim()) return;
+    const country = playerCountry();
+    const project = country ? country.construction.queue.find(p => p.id === projectId) : null;
+    if (!project) { toast('项目不在建造队列中。', 2600); return; }
+    const label = construction.projectLabel(state.sim, project);
+    const refund = project.applied * rules.construction.refundRatio;
+    openConfirm({
+      kicker: 'CONFIRM DEMOLITION · B4',
+      title: '取消在建项目？',
+      body: `<p class="sheet-lead">将取消 <b>${esc(label)}</b>（已投入 ${project.applied.toFixed(1)} / ${project.cost} 点，进度 ${Math.floor(project.applied / project.cost * 100)}%）。</p>
+        <p class="p-callout"><b>返还</b>已投入建造点的 ${Math.round(rules.construction.refundRatio * 100)}%，约 ${refund.toFixed(1)} 点，转为下一次日结可用的返还建造点；该操作不可撤销。</p>`,
+      okLabel: '确认取消',
+      cancelLabel: '保留项目',
+      onOk() {
+        if (!state.sim) return;
+        const res = commands.dispatch(state.sim, { type: 'construction.cancel', countryId: state.sim.playerId, projectId });
+        if (!res.ok) {
+          const reason = (res.params && res.params.reason) || res.code;
+          toast(`无法取消：${reason}`, 3000); announce(`无法取消：${reason}。`);
+          return;
+        }
+        const ev = res.events[0];
+        syncHud();
+        refreshOpenDrawerBody(`bq-cancel:${projectId}`); // 已移除时回退到关闭按钮
+        const msg = `已取消「${ev.label}」：返还 ${ev.refund.toFixed(1)} 点建造点（已投入 ${ev.appliedBeforeCancel.toFixed(1)} 点的 ${Math.round(rules.construction.refundRatio * 100)}%），队列剩余 ${ev.queueLength} 项。`;
+        toast(msg, 4400); announce(msg);
+      }
+    });
+  }
+
+  function productionAction(lineId, el) {
+    if (!state.sim || !isPlayingSim() || !commands || !production) return;
+    const me = playerCountry();
+    if (!me || !me.production) return;
+    const line = me.production.lines.find(l => l.id === lineId);
+    const def = production.lineDef(lineId);
+    if (!line || !def) return;
+    const before = line.factories;
+    let target;
+    if (el.dataset.factories !== undefined && el.dataset.factories !== '') target = Number(el.dataset.factories);
+    else target = before + Number(el.dataset.delta || 0);
+    target = Math.max(0, Math.min(999, Math.round(target)));
+    if (target === before) return;
+    const res = commands.dispatch(state.sim, { type: 'production.assign', countryId: state.sim.playerId, lineId, factories: target });
+    if (!res.ok) {
+      const reason = (res.params && res.params.reason) || res.code;
+      toast(`无法调整产线：${reason}`, 3200); announce(`无法调整产线：${reason}。`);
+      return;
+    }
+    const ev = res.events[0];
+    syncHud();
+    const fcAfter = production.forecast(state.sim, state.sim.playerId);
+    let focusKey;
+    if (target <= 0) focusKey = `prod-plus:${lineId}`;
+    else if (target < before) focusKey = `prod-minus:${lineId}`;
+    else focusKey = fcAfter.unassignedMilitaryFactories > 0 ? `prod-plus:${lineId}` : `prod-minus:${lineId}`;
+    refreshOpenDrawerBody(focusKey);
+    const st = production.lineStatus(state.sim, me.id, lineId);
+    let msg;
+    if (target <= 0) msg = `已撤回「${def.label}」全部工厂：效率重置为 ${ev.efficiencyAfter}%，装备库存保留 ${st.equipmentStock}，未分配军用工厂 ${ev.unassignedMilitaryFactories}。`;
+    else if (ev.efficiencyReset) msg = `已向「${def.label}」分配 ${target} 座军用工厂：效率自 ${ev.efficiencyAfter}% 起重新爬升（上限 ${st.efficiencyCap}%），预计日产出 ${st.actualOutput}，未分配 ${ev.unassignedMilitaryFactories}。`;
+    else msg = `已调整「${def.label}」：工厂 ${ev.from} → ${ev.to}，效率 ${ev.efficiencyBefore}% → ${ev.efficiencyAfter}%，预计日产出 ${st.actualOutput}${st.desiredOutput !== st.actualOutput ? ` / 潜在 ${st.desiredOutput}` : ''}（效率上限 ${st.efficiencyCap}%），未分配 ${ev.unassignedMilitaryFactories}。`;
+    toast(msg, 4200); announce(msg);
   }
 
   function bindEvents() {
@@ -1094,13 +1857,63 @@
     $('drawer').addEventListener('click', e => {
       if (e.target.closest('[data-close-drawer]')) { closePanel(); return; }
       const act = e.target.closest('[data-action]'); if (!act) return;
+      if (act.dataset.action === 'enact-law') {
+        if (!state.sim || !isPlayingSim() || !politics) return;
+        const category = act.dataset.category, lawId = act.dataset.law;
+        const st = politics.lawStatus(state.sim, state.sim.playerId, category, lawId);
+        if (!st.available) { toast(`不可颁布：${st.reason}`, 3000); return; }
+        state.lawPreview = { category, lawId };
+        refreshOpenDrawerBody('confirm-law');
+        const pv = politics.previewLawChange(state.sim, state.sim.playerId, category, lawId);
+        if (pv) announce(`已打开预览：${pv.law.label}，消耗 ${pv.cost} PP，即时稳定 ${pv.before.stability} → ${pv.after.stability}、战支 ${pv.before.warSupport} → ${pv.after.warSupport}；确认后颁布。`);
+        return;
+      }
+      if (act.dataset.action === 'cancel-law') {
+        const prev = state.lawPreview;
+        state.lawPreview = null;
+        refreshOpenDrawerBody(prev ? `law:${prev.category}:${prev.lawId}` : null);
+        announce('已取消法案预览。');
+        return;
+      }
+      if (act.dataset.action === 'confirm-law') { confirmLawAction(); return; }
+      if (act.dataset.action === 'research-start') { researchAction('research.start', act.dataset.tech); return; }
+      if (act.dataset.action === 'research-cancel') { researchAction('research.cancel', act.dataset.tech); return; }
+      if (act.dataset.action === 'construction-add') {
+        if (!state.sim || !isPlayingSim() || !commands) return;
+        const res = commands.dispatch(state.sim, { type: 'construction.add', countryId: state.sim.playerId, building: act.dataset.type, target: act.dataset.target });
+        if (!res.ok) {
+          const reason = (res.params && res.params.reason) || res.code;
+          toast(`无法加入队列：${reason}`, 3000); announce(`无法加入队列：${reason}。`);
+          return;
+        }
+        const ev = res.events[0];
+        syncHud();
+        refreshOpenDrawerBody();
+        if (!document.activeElement || document.activeElement === document.body) {
+          const close = $('drawer').querySelector('.drawer-close'); if (close) close.focus({ preventScroll: true });
+        }
+        const msg = `已加入建造队列：${ev.label}（第 ${ev.position} 项，预计 ${ev.cost} 建造点）。`;
+        toast(msg, 3600); announce(msg);
+        return;
+      }
+      if (act.dataset.action === 'construction-pause') { constructionAction('pause', act.dataset.project); return; }
+      if (act.dataset.action === 'construction-resume') { constructionAction('resume', act.dataset.project); return; }
+      if (act.dataset.action === 'construction-move') { constructionAction('move', act.dataset.project, act.dataset.dir); return; }
+      if (act.dataset.action === 'construction-cancel') { confirmConstructionCancel(act.dataset.project); return; }
+      if (act.dataset.action === 'production-tab') {
+        state.productionTab = act.dataset.tab === 'military' ? 'military' : 'construction';
+        refreshOpenDrawerBody(`prod-tab:${state.productionTab}`);
+        announce(state.productionTab === 'military' ? '已切换至军工生产页签。' : '已切换至建造与设施页签。');
+        return;
+      }
+      if (act.dataset.action === 'production-assign') { productionAction(act.dataset.line, act); return; }
       if (act.dataset.action === 'show-supply') {
         closePanel({ silent: true });
         setMapMode('supply', { silent: true });
         if (isGen()) {
           const target = (fixture.supply.hubs || [])[0] || (fixture.factions[0] && fixture.factions[0].capital) || null;
           if (target) selectProvince(target, { silent: true });
-          toast(`已切换至补给地图：显示${fixture.factions[0].short}的初始补给链路与枢纽（B1 示意；容量与断供在 B8 接入）。`, 3200);
+          toast(`已切换至补给地图：显示${fixture.factions[0].short}的初始补给链路与枢纽（B4 示意；容量与断供在 B8 接入）。`, 3200);
         } else {
           selectProvince('p12', { silent: true });
           toast('已切换至补给地图：风蚀滩、鹰巢为样例缺供省区。阶段 B8 接入真实补给网络。', 3200);
@@ -1110,6 +1923,28 @@
         closePanel({ silent: true }); openMenu();
       }
     });
+    $('drawer').addEventListener('change', e => {
+      if (e.target && e.target.id === 'buildProvinceTarget') {
+        state.buildProvinceTarget = e.target.value;
+        refreshOpenDrawerBody('buildProvinceTarget');
+        const p = state.sim ? construction.findProvince(state.sim, state.buildProvinceTarget) : null;
+        if (p) announce(`已选择目标省区：${p.name}。`);
+      }
+    });
+    const confirmDlg = $('confirmDialog');
+    confirmDlg.addEventListener('click', e => {
+      const dlg = $('confirmDialog');
+      if (e.target === dlg) { if (dlg.open) dlg.close(); return; }
+      if (e.target.closest('[data-close-confirm],[data-confirm-cancel]')) { if (dlg.open) dlg.close(); return; }
+      const ok = e.target.closest('[data-confirm-ok]');
+      if (ok) {
+        const act = confirmAction;
+        confirmAction = null;
+        if (dlg.open) dlg.close();
+        if (act) act();
+      }
+    });
+    confirmDlg.addEventListener('close', onConfirmClose);
     const dlg = $('sheetDialog');
     dlg.addEventListener('click', onDialogClick);
     dlg.addEventListener('input', onDialogInput);
@@ -1188,7 +2023,7 @@
       e.preventDefault();
       if (state.menuOpen || state.dialog) return;
       if (state.mode === 'preview') {
-        toast('B1 预览：点击右侧势力卡片选择执掌势力后开始；右键命令将在 B6/B7 接入。', 2800);
+        toast('B4 预览：点击右侧势力卡片选择执掌势力后开始；右键命令将在 B6/B7 接入。', 2800);
         return;
       }
       const pid = map.pickAt(e.clientX, e.clientY);
@@ -1197,8 +2032,8 @@
       if (!state.selectedArmy) { toast('请先在右侧「战区编制」选择一个集团军。', 2400); return; }
       const fl = fixture.factions[p.controller].short;
       if (isGen()) {
-        if (p.controller === 0) toast(`B1 生成世界：向「${p.name}」移动的命令与路线预览将在 B6 接入。`, 2600);
-        else toast(`B1 生成世界：「${p.name}」属于${fl}；移动、进攻与战斗结算将在 B6/B7 接入（B1 尚未定义交战状态）。`, 2800);
+        if (p.controller === 0) toast(`B4 生成世界：向「${p.name}」移动的命令与路线预览将在 B6 接入。`, 2600);
+        else toast(`B4 生成世界：「${p.name}」属于${fl}；移动、进攻与战斗结算将在 B6/B7 接入（B4 尚未定义交战状态）。`, 2800);
       } else if (p.controller === 0) toast(`阶段 A 原型：向「${p.name}」移动的命令与路线预览将在 B6 接入。`, 2600);
       else if (p.controller === 1) toast(`阶段 A 原型：对「${p.name}」（${fl}）的进攻与战斗结算将在 B6/B7 接入。`, 2600);
       else toast(`「${p.name}」属于${fl}：外交与通行权将在 B9/C2 接入。`, 2600);
@@ -1212,6 +2047,7 @@
   }
   function bindKeyboard() {
     document.addEventListener('keydown', e => {
+      if (state.confirmOpen) return; // 确认对话框由原生 <dialog> 处理 Esc/Tab
       if (state.mode === 'preview') {
         if (e.key === 'Escape') { e.preventDefault(); previewBack(); }
         return;
@@ -1267,7 +2103,7 @@
     }
   }
 
-  IA.ui.shell = Object.freeze({ version: 'b1', state });
+  IA.ui.shell = Object.freeze({ version: 'b4', state });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
   else init();
 })(typeof window !== 'undefined' ? window : globalThis);
