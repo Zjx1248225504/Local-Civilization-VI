@@ -14,7 +14,7 @@ const html = read('index.html');
 const files = [
   'src/core/namespace.js', 'data/presets.js', 'data/names.js', 'data/rules.js', 'data/world-fixture.js',
   'src/core/rng.js', 'src/sim/worldgen.js', 'src/sim/politics.js', 'src/sim/resources.js', 'src/sim/research.js',
-  'src/sim/construction.js', 'src/sim/production.js', 'src/sim/recruitment.js', 'src/sim/state.js', 'src/sim/tick.js', 'src/sim/commands.js'
+  'src/sim/construction.js', 'src/sim/production.js', 'src/sim/recruitment.js', 'src/sim/operations.js', 'src/sim/combat.js', 'src/sim/supply.js', 'src/sim/events.js', 'src/sim/ai.js', 'src/sim/victory.js', 'src/sim/state.js', 'src/sim/tick.js', 'src/sim/commands.js'
 ];
 const context = { window: {} };
 vm.createContext(context);
@@ -898,17 +898,18 @@ let SJ = null;
   const scripts = [...html.matchAll(/<script\s+defer\s+src="([^"]+)"><\/script>/g)].map(m => m[1]);
   const iProd = scripts.indexOf('src/sim/production.js');
   const iRec = scripts.indexOf('src/sim/recruitment.js');
+  const iOps = scripts.indexOf('src/sim/operations.js');
   const iState = scripts.indexOf('src/sim/state.js');
   const iTick = scripts.indexOf('src/sim/tick.js');
   const iCmd = scripts.indexOf('src/sim/commands.js');
-  assert.ok(iProd > 0 && iRec > iProd && iState > iRec && iTick > iState && iCmd > iTick, 'recruitment.js loaded between production and state');
-  assert.ok(html.includes('data-prototype="b5"'), 'html marks B5 prototype');
+  assert.ok(iProd > 0 && iRec > iProd && iOps > iRec && iState > iOps && iTick > iState && iCmd > iTick, 'recruitment.js loaded between production and state');
+  assert.ok(/data-prototype="b(?:[5-9]|10)"/.test(html), 'html marks B5–B7 prototype');
   assert.ok(!html.includes('data-prototype="b4"'), 'old B4 prototype marker removed');
-  assert.ok(/STAGE<br>B5/.test(html), 'rail stage label B5');
-  assert.ok(html.includes('阶段 B5'), 'html carries B5 labels');
+  assert.ok(/STAGE<br>B(?:[5-9]|10)/.test(html), 'rail stage label B5–B7');
+  assert.ok(/阶段 B(?:[5-9]|10)/.test(html), 'html carries B5–B7 labels');
   assert.ok(html.includes('src/sim/recruitment.js'), 'index loads recruitment.js');
   const shellSrc = read('src/ui/shell.js');
-  assert.ok(shellSrc.includes("version: 'b5'"), 'shell version b5');
+  assert.ok(/version: 'b(?:[5-9]|10)'/.test(shellSrc), 'shell version b5–b7');
   for (const token of ['renderRecruitmentPanel', 'template-edit', 'template-unit', 'template-save', 'training-enqueue', 'training-cancel', 'division-upgrade', 'data-template-section', 'data-training-section', 'data-divisions-section', 'data-division-row', 'syncMapCounters']) {
     assert.ok(shellSrc.includes(token), 'shell B5 wiring token missing: ' + token);
   }

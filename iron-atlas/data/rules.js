@@ -298,6 +298,150 @@
           desc: '支援连：提高组织度与兵力上限，消耗支援装备。'
         }
       }
+    },
+    operations: {
+      maxArmies: 8,
+      maxArmyNameLength: 24,
+      maxTargetsPerLine: 24,
+      moveBaseHours: 24,
+      terrainMoveCost: { plains: 1, forest: 1.25, hills: 1.5, mountain: 2 },
+      baseReadinessGainPerDay: 20,
+      baseReadinessCap: 70,
+      minReadinessCap: 60,
+      executeThreshold: 60,
+      reconGainBonus: 0.15,
+      engineerGainBonus: 0.15,
+      orderDisruptPenalty: 25,
+      retargetPenalty: 25,
+      powerWeights: { softAttack: 1, hardAttack: 1, defense: 0.5, breakthrough: 0.5 },
+      attackNote: '战斗将在下一小时按 B7 规则结算（交战/占领）'
+    },
+    combat: {
+      terrain: {
+        plains: { width: 24, defenseBonus: 0 },
+        forest: { width: 20, defenseBonus: 0.15 },
+        hills: { width: 16, defenseBonus: 0.25 },
+        mountain: { width: 10, defenseBonus: 0.40 }
+      },
+      fortDefenseBonus: 0.08,
+      defenseScale: 120,
+      combatHourScale: 0.18,
+      softAttackWeight: 0.65,
+      hardAttackWeight: 0.35,
+      armorAdvantageDamageMult: 1.5,
+      armorAdvantageDamageTakenMult: 0.5,
+      manpowerLossPerOrgDamage: 12,
+      capitulationVpRatio: 0.7,
+      maxLogEntries: 200
+    },
+    supply: {
+      sourceCapacity: 48,
+      hubCapacity: 28,
+      distanceDecay: 0.92,
+      maxDistance: 18,
+      railFactor: 0.5,
+      terrainCost: { plains: 1, forest: 1.25, hills: 1.5, mountain: 2 },
+      infraSupplyBonus: 0.04,
+      minEdgeFactor: 0.5,
+      combatFloor: 0.35,
+      orgRecoveryFloor: 0,
+      reinforceFloor: 0,
+      attritionPerDay: 0.02,
+      planBlockRatio: 0.3
+    },
+    ai: {
+      maxActions: 1500,      firstDecisionDay: 12,
+      warStartDay: 40,
+      warSpreadDays: 12,
+      warMinDivisions: 2,
+      minAttackOrg: 25,
+      maxBuildQueue: 3,
+      divisionTargetBase: 3,
+      divisionsPerProvince: 0.22,
+      trainingQueueTarget: 2,
+      difficulty: {
+        cadet: { aggression: 0.6, buildFactor: 0.75, recruitFactor: 0.8, researchFactor: 0.85, warDelayDays: 15 },
+        balanced: { aggression: 1, buildFactor: 1, recruitFactor: 1, researchFactor: 1, warDelayDays: 0 },
+        hardened: { aggression: 1.35, buildFactor: 1.2, recruitFactor: 1.2, researchFactor: 1.1, warDelayDays: -5 }
+      }
+    },
+    victory: {
+      warDeadlineDays: 180,
+      vpShareWin: 0.65,
+      scoreWeights: { vp: 0.5, manpower: 0.3, industry: 0.2 },
+      scoreDigits: 4
+    },
+    events: [
+      {
+        id: 'frontier_call', chain: 'border_mobilization', order: 1,
+        title: '边境征兵风波', kicker: 'EVENT CHAIN · 边境动员',
+        text: '{country}与邻国的对峙日益加剧，边境省区的征兵站前排起长队。议会与军方就动员规模争论不休。',
+        conditions: { minDay: 12 },
+        options: [
+          { id: 'expand', label: '扩大征召', desc: '立即获得 2000 人力；稳定 −3、战争支持 +4；标记「扩大征召」。', effects: { stability: -3, warSupport: 4, manpower: 2000 }, flags: ['expanded_draft'] },
+          { id: 'volunteer', label: '维持志愿兵役', desc: '稳定 +2、政治点数 +8；标记「志愿兵役」。', effects: { stability: 2, pp: 8 }, flags: ['volunteer_draft'] }
+        ]
+      },
+      {
+        id: 'war_industry_drive', chain: 'border_mobilization', order: 2,
+        title: '战时工业动员', kicker: 'EVENT CHAIN · 边境动员',
+        text: '边境风波之后，{country}的工厂开始讨论是否转入战时生产节奏，以支撑长期对峙。',
+        conditions: { minDay: 18, flagAny: ['expanded_draft', 'volunteer_draft'] },
+        options: [
+          { id: 'war_drive', label: '转入战时生产', desc: '稳定 −2、战争支持 +3、钢铁 +120、燃料 +60；标记「战时生产」。', effects: { stability: -2, warSupport: 3, resources: { steel: 120, fuel: 60 } }, flags: ['war_drive'] },
+          { id: 'civilian_drive', label: '保持民用生产', desc: '稳定 +3、政治点数 +5、橡胶 +40；标记「民用优先」。', effects: { stability: 3, pp: 5, resources: { rubber: 40 } }, flags: ['civilian_drive'] }
+        ]
+      },
+      {
+        id: 'research_parliament', chain: 'research_debate', order: 1,
+        title: '科研预算之争', kicker: 'EVENT CHAIN · 学术与军工',
+        text: '{country}的学术团体与军工部门就下一阶段经费投向展开辩论：集中攻关少数项目，还是广设研究小组？',
+        conditions: { minDay: 14 },
+        options: [
+          { id: 'concentrate', label: '集中攻关', desc: '稳定 −2、战争支持 +2；标记「集中攻关」。', effects: { stability: -2, warSupport: 2 }, flags: ['research_push'] },
+          { id: 'broad', label: '广设研究小组', desc: '政治点数 +6、稳定 +1；标记「广设小组」。', effects: { pp: 6, stability: 1 }, flags: ['research_broad'] }
+        ]
+      },
+      {
+        id: 'tech_rollout', chain: 'research_debate', order: 2,
+        title: '成果转化路线', kicker: 'EVENT CHAIN · 学术与军工',
+        text: '经过数轮试验，{country}的新成果需要决定优先送往前线还是转入民用工业。',
+        conditions: { minDay: 22, flagAny: ['research_push', 'research_broad'] },
+        options: [
+          { id: 'to_front', label: '优先装备前线', desc: '战争支持 +3、步兵装备 +30；标记「前线优先」。', effects: { warSupport: 3, equipment: { infantry: 30 } }, flags: ['front_equipment'] },
+          { id: 'to_industry', label: '优先民用转化', desc: '政治点数 +10、钢铁 +80；标记「工业转化」。', effects: { pp: 10, resources: { steel: 80 } }, flags: ['industry_spin'] }
+        ]
+      },
+      {
+        id: 'winter_granary', chain: 'home_front', order: 1,
+        title: '冬储征用之争', kicker: 'EVENT CHAIN · 后方民生',
+        text: '{country}后方省区的冬储与运输能力有限，地方官长请求在征用储备与保护民生之间作出选择。',
+        conditions: { minDay: 16 },
+        options: [
+          { id: 'requisition', label: '征用冬储', desc: '稳定 −3、燃料 +90、钢铁 +60；标记「征用冬储」。', effects: { stability: -3, resources: { fuel: 90, steel: 60 } }, flags: ['requisition'] },
+          { id: 'protect', label: '保护民生', desc: '稳定 +3、人力 +1200；标记「保护民生」。', effects: { stability: 3, manpower: 1200 }, flags: ['protect_livelihood'] }
+        ]
+      },
+      {
+        id: 'home_front_works', chain: 'home_front', order: 2,
+        title: '后方工团与复员', kicker: 'EVENT CHAIN · 后方民生',
+        text: '随着局势延续，{country}后方出现大量待安置人员，是编组后方工团还是让他们复员还乡？',
+        conditions: { minDay: 26, flagAny: ['requisition', 'protect_livelihood'] },
+        options: [
+          { id: 'labor_corps', label: '组建后方工团', desc: '政治点数 +6、稀有金属 +50；标记「后方工团」。', effects: { pp: 6, resources: { rare: 50 } }, flags: ['labor_corps'] },
+          { id: 'return_farms', label: '复员还乡', desc: '稳定 +2、人力 +1500；标记「复员还乡」。', effects: { stability: 2, manpower: 1500 }, flags: ['return_farms'] }
+        ]
+      }
+    ],
+    save: {
+      schemaVersion: 1,
+      slots: 3,
+      autoSaveIntervalDays: 3,
+      keyPrefix: 'iron-atlas:',
+      maxPayloadBytes: 8388608,
+      prefsKey: 'iron-atlas:prefs',
+      metaKey: 'iron-atlas:save:meta',
+      slotKeyPrefix: 'iron-atlas:save:'
     }
   });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -14,7 +14,7 @@ const html = read('index.html');
 const files = [
   'src/core/namespace.js', 'data/presets.js', 'data/names.js', 'data/rules.js', 'data/world-fixture.js',
   'src/core/rng.js', 'src/sim/worldgen.js', 'src/sim/politics.js', 'src/sim/resources.js', 'src/sim/research.js',
-  'src/sim/construction.js', 'src/sim/production.js', 'src/sim/recruitment.js', 'src/sim/state.js', 'src/sim/tick.js', 'src/sim/commands.js'
+  'src/sim/construction.js', 'src/sim/production.js', 'src/sim/recruitment.js', 'src/sim/operations.js', 'src/sim/combat.js', 'src/sim/supply.js', 'src/sim/events.js', 'src/sim/ai.js', 'src/sim/victory.js', 'src/sim/state.js', 'src/sim/tick.js', 'src/sim/commands.js'
 ];
 const context = { window: {} };
 vm.createContext(context);
@@ -385,9 +385,9 @@ assert.equal(new Set(modSummaries).size, 4, 'four ideologies have distinct modif
   for (const token of ['data/rules.js', 'src/core/rng.js', 'src/sim/politics.js', 'src/sim/state.js', 'src/sim/tick.js', 'src/sim/commands.js']) {
     assert.ok(html.includes(token), 'index.html script missing ' + token);
   }
-  assert.ok(/data-prototype="b[2-5]"/.test(html), 'html marks B2–B5 prototype');
-  assert.ok(/STAGE<br>B[2-5]/.test(html), 'rail stage label B2–B5');
-  assert.ok(/阶段 B[2-5]/.test(html), 'html carries B2–B5 labels');
+  assert.ok(/data-prototype="b(?:[2-9]|10)"/.test(html), 'html marks B2–B6 prototype');
+  assert.ok(/STAGE<br>B(?:[2-9]|10)/.test(html), 'rail stage label B2–B6');
+  assert.ok(/阶段 B(?:[2-9]|10)/.test(html), 'html carries B2–B6 labels');
   const b2Sources = ['data/rules.js', 'src/core/rng.js', 'src/sim/politics.js', 'src/sim/state.js', 'src/sim/tick.js', 'src/sim/commands.js', 'src/ui/shell.js', 'assets/panels.css'];
   for (const rel of b2Sources) {
     const src = read(rel);

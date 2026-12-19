@@ -5,13 +5,15 @@
   'use strict';
   const IA = root.IronAtlas = root.IronAtlas || {};
   IA.sim = IA.sim || {};
-  if (!IA.data || !IA.data.rules || !IA.data.rules.research || !IA.data.rules.resources || !IA.data.rules.construction || !IA.data.rules.production || !IA.data.rules.recruitment || !IA.sim.recruitment || !IA.core || !IA.core.rng || !IA.core.util) return;
+  if (!IA.data || !IA.data.rules || !IA.data.rules.research || !IA.data.rules.resources || !IA.data.rules.construction || !IA.data.rules.production || !IA.data.rules.recruitment || !IA.data.rules.operations || !IA.data.rules.combat || !IA.sim.recruitment || !IA.core || !IA.core.rng || !IA.core.util) return;
   const rules = IA.data.rules;
   const RR = rules.resources;
   const CR = rules.construction;
   const RSR = rules.research;
   const RPR = rules.production;
   const RC = rules.recruitment;
+  const OP = rules.operations;
+  const CB = rules.combat;
   const recruitment = IA.sim.recruitment;
   const rng = IA.core.rng;
   const clamp = IA.core.util.clamp;
@@ -39,6 +41,7 @@
         rail: false,
         fort: clamp(Math.round(Number(p.fort) || 0), 0, CR.maxFort),
         hub: !!(p.capital || p.hub),
+        vp: clamp(Math.round(Number(p.vp) || 1), 1, 5),
         adjacent: adj
       };
     });
@@ -120,6 +123,8 @@
         ppAcc: 0, stabilityAcc: 0, warSupportAcc: 0,
         laws, lawLockedUntil,
         atWar: false,
+        capitulated: false,
+        eventFlags: [],
         resources,
         research: { slots: RSR.initialSlots, active: [], completed: [] },
         construction: { queue: [], credit: 0, nextId: 1 },
@@ -130,6 +135,8 @@
         divisions: [],
         nextDivisionId: 1,
         nextTemplateSeq: 1,
+        armies: [],
+        nextArmyId: 3,
         manpower: 0,
         manpowerMax: 0
       };
@@ -149,12 +156,41 @@
       provinces: mapState.provinces,
       regions: mapState.regions,
       log: [],
-      stats: { daysElapsed: 0, lawsEnacted: 0, techsStarted: 0, techsCompleted: 0, buildingsCompleted: 0, projectsCanceled: 0, equipmentProduced: 0, divisionsTrained: 0, divisionsUpgraded: 0, trainingCanceled: 0 }
+      battles: [],
+      nextBattleId: 1,
+      supply: { clock: null, provinces: {}, countries: {} },
+      events: { pending: [], history: [], triggered: [] },
+      ai: { lastDay: 0, actions: [] },
+      result: null,
+      stats: { daysElapsed: 0, lawsEnacted: 0, techsStarted: 0, techsCompleted: 0, buildingsCompleted: 0, projectsCanceled: 0, equipmentProduced: 0, divisionsTrained: 0, divisionsUpgraded: 0, trainingCanceled: 0, battlesStarted: 0, battlesWon: 0, provincesCaptured: 0, divisionsEliminated: 0, countriesCapitulated: 0 }
     };
-    // B5：初始人力池与各势力开局师（来自生成世界的初始兵牌；满编、不消耗库存）
+    // B5/B6：初始人力池、各势力集团军与开局师（来自生成世界初始兵牌；满编、不消耗库存）
     const counters = Array.isArray(activeWorld.counters) ? activeWorld.counters : [];
     for (let i = 0; i < countries.length; i++) {
       const c = countries[i];
+      const ownProvinces = S.provinces.filter(p => p.controller === c.id).sort((a, b) => compareId(a.id, b.id));
+      const capId = ownProvinces.some(p => p.id === c.capital) ? c.capital : (ownProvinces[0] ? ownProvinces[0].id : c.capital);
+      const secondary = ownProvinces.find(p => p.id !== capId) || null;
+      if (i === 0 && Array.isArray(activeWorld.armies) && activeWorld.armies.length) {
+        for (const a of activeWorld.armies) {
+          if (!a || typeof a.id !== 'string') continue;
+          const hq = S.provinces.find(p => p.id === a.hq);
+          c.armies.push({
+            id: a.id, name: String(a.name || a.id), hqProvinceId: hq && hq.controller === c.id ? hq.id : capId,
+            front: null, plan: null
+          });
+        }
+      }
+      if (!c.armies.length) {
+        c.armies.push({ id: 'army-1', name: '第1集团军', hqProvinceId: capId, front: null, plan: null });
+        c.armies.push({ id: 'army-2', name: '第2集团军', hqProvinceId: secondary ? secondary.id : capId, front: null, plan: null });
+      }
+      let maxArmy = 0;
+      for (const a of c.armies) {
+        const m = /^army-(\d+)$/.exec(a.id);
+        if (m) maxArmy = Math.max(maxArmy, Number(m[1]));
+      }
+      c.nextArmyId = Math.max(3, maxArmy + 1);
       recruitment.syncManpowerMax(S, c);
       const tpl = recruitment.latestTemplate(c, RC.defaultDivisionTemplate) || c.templates[0];
       const stats = recruitment.templateStats(c, tpl);
@@ -163,7 +199,13 @@
         if (!counter || counter.faction !== i) continue;
         const prov = S.provinces.find(p => p.id === counter.province);
         const provinceId = prov && prov.controller === c.id ? prov.id : c.capital;
-        const armyId = i === 0 && Array.isArray(activeWorld.armies) && activeWorld.armies.some(a => a.id === counter.army) ? counter.army : null;
+        let armyId = null;
+        if (i === 0 && Array.isArray(activeWorld.armies) && activeWorld.armies.some(a => a.id === counter.army)) armyId = counter.army;
+        else {
+          const m = /-a(\d+)$/.exec(String(counter.army || ''));
+          const candidate = m ? 'army-' + m[1] : null;
+          armyId = candidate && c.armies.some(a => a.id === candidate) ? candidate : (c.armies[0] ? c.armies[0].id : null);
+        }
         const count = Math.max(1, Number.isFinite(counter.count) ? Math.round(counter.count) : 1);
         for (let k = 0; k < count; k++) {
           const idNum = c.nextDivisionId++;
@@ -172,7 +214,8 @@
             templateId: tpl.id, templateVersion: tpl.version,
             provinceId, armyId,
             manpower: stats.manpower, equipment: { ...stats.equipment },
-            org: Math.min(RC.maxOrg, stats.org)
+            org: Math.min(RC.maxOrg, stats.org),
+            order: null
           });
         }
       }
@@ -183,6 +226,7 @@
       err.code = 'state_invalid'; err.details = check.errors;
       throw err;
     }
+    if (IA.sim.supply && typeof IA.sim.supply.refresh === 'function') IA.sim.supply.refresh(S, { silent: true });
     return S;
   }
 
@@ -199,7 +243,7 @@
     if (!S || typeof S !== 'object') return { ok: false, errors: ['shape'] };
     if (S.schemaVersion !== 1) errors.push('schemaVersion');
     if (typeof S.rulesVersion !== 'string') errors.push('rulesVersion');
-    if (S.status !== 'playing') errors.push('status');
+    if (S.status !== 'playing' && S.status !== 'finished') errors.push('status');
     if (!Number.isInteger(S.clock) || S.clock < 0) errors.push('clock');
     if (!Number.isInteger(S.speed) || S.speed < 0 || S.speed > 5) errors.push('speed');
     if (!S.worldConfig || typeof S.worldConfig !== 'object') errors.push('worldConfig');
@@ -229,6 +273,7 @@
         if (![...RESOURCES, 'none'].includes(p.resource)) errors.push('province.resource:' + p.id);
         if (typeof p.regionId !== 'string') errors.push('province.region:' + p.id);
         if (typeof p.capital !== 'boolean' || typeof p.rail !== 'boolean' || typeof p.hub !== 'boolean') errors.push('province.flags:' + p.id);
+        if (!Number.isInteger(p.vp) || p.vp < 1 || p.vp > 5) errors.push('province.vp:' + p.id);
         if (!Number.isInteger(p.fort) || p.fort < 0 || p.fort > CR.maxFort) errors.push('province.fort:' + p.id);
         if (!Array.isArray(p.adjacent)) errors.push('province.adjacent:' + p.id);
       });
@@ -361,6 +406,46 @@
         if (!c || !Number.isInteger(c.manpower) || c.manpower < 0 || !Number.isInteger(c.manpowerMax) || c.manpowerMax < 0 || c.manpower > c.manpowerMax) {
           errors.push('country.manpower:' + i);
         }
+        // B6 armies / fronts / plans
+        if (!c || !Number.isInteger(c.nextArmyId) || c.nextArmyId < 1) errors.push('country.nextArmyId:' + i);
+        if (!c || typeof c.capitulated !== 'boolean') errors.push('country.capitulated:' + i);
+        if (!c || !Array.isArray(c.eventFlags) || !c.eventFlags.every(f => typeof f === 'string')) errors.push('country.eventFlags:' + i);
+        const armyIds = new Set();
+        if (!c || !Array.isArray(c.armies) || !c.armies.length) {
+          errors.push('country.armies:' + i);
+        } else {
+          for (const a of c.armies) {
+            if (!a || typeof a.id !== 'string' || !a.id || armyIds.has(a.id)) { errors.push('country.army.id:' + i); continue; }
+            armyIds.add(a.id);
+            if (typeof a.name !== 'string' || !a.name.trim() || a.name.length > OP.maxArmyNameLength) errors.push('country.army.name:' + i);
+            const hq = provById.get(a.hqProvinceId);
+            if (!hq) errors.push('country.army.hq:' + i);
+            if (a.front != null) {
+              const fr = a.front;
+              if (typeof fr !== 'object' || typeof fr.enemyCountryId !== 'string' || !countryIds.has(fr.enemyCountryId) || fr.enemyCountryId === c.id) {
+                errors.push('country.army.front:' + i);
+              } else if (!Array.isArray(fr.provinceIds) || !fr.provinceIds.length || new Set(fr.provinceIds).size !== fr.provinceIds.length
+                || !fr.provinceIds.every(id => { const p = provById.get(id); return p && p.controller === c.id; })) {
+                errors.push('country.army.front:' + i);
+              }
+            }
+            if (a.plan != null) {
+              const pl = a.plan;
+              if (!a.front || typeof pl !== 'object' || !['preparing', 'executing', 'paused'].includes(pl.status)) {
+                errors.push('country.plan:' + i);
+              } else if (!Array.isArray(pl.targetProvinceIds) || !pl.targetProvinceIds.length || new Set(pl.targetProvinceIds).size !== pl.targetProvinceIds.length
+                || !pl.targetProvinceIds.every(id => { const p = provById.get(id); return p && p.controller === a.front.enemyCountryId; })) {
+                errors.push('country.plan.targets:' + i);
+              } else if (!Number.isInteger(pl.readiness) || pl.readiness < 0 || pl.readiness > 100) {
+                errors.push('country.plan.readiness:' + i);
+              } else if (!Number.isFinite(pl.readinessAcc) || pl.readinessAcc < 0 || pl.readinessAcc >= 1.000001) {
+                errors.push('country.plan.acc:' + i);
+              } else if (pl.blockedReason != null && typeof pl.blockedReason !== 'string') {
+                errors.push('country.plan.blocked:' + i);
+              }
+            }
+          }
+        }
         if (!c || !Number.isInteger(c.nextDivisionId) || c.nextDivisionId < 1 || !Number.isInteger(c.nextTemplateSeq) || c.nextTemplateSeq < 1) {
           errors.push('country.b5ids:' + i);
         }
@@ -422,6 +507,24 @@
             const prov = provById.get(d.provinceId);
             if (!prov || prov.controller !== c.id) errors.push('country.division.province:' + i);
             if (d.armyId != null && typeof d.armyId !== 'string') errors.push('country.division.army:' + i);
+            if (d.armyId != null && typeof d.armyId === 'string' && !armyIds.has(d.armyId)) errors.push('country.division.armyRef:' + i);
+            if (!('order' in d)) errors.push('country.division.order:' + i);
+            else if (d.order != null) {
+              const o = d.order;
+              if (typeof o !== 'object' || !['move', 'attack'].includes(o.type) || typeof o.targetProvinceId !== 'string' || !['manual', 'plan', 'front'].includes(o.source)) {
+                errors.push('country.division.order:' + i);
+              } else if (o.type === 'move') {
+                const tp = provById.get(o.targetProvinceId);
+                if (!tp || tp.controller !== c.id || !Array.isArray(o.path) || !o.path.length || o.path[o.path.length - 1] !== o.targetProvinceId
+                  || !Number.isFinite(o.progress) || o.progress < 0
+                  || !o.path.every(id => { const p = provById.get(id); return p && p.controller === c.id; })) {
+                  errors.push('country.division.order:' + i);
+                }
+              } else {
+                const tp = provById.get(o.targetProvinceId);
+                if (!tp || tp.controller === c.id) errors.push('country.division.order:' + i);
+              }
+            }
             if (!Number.isFinite(d.org) || d.org < 0 || d.org > 100) errors.push('country.division.org:' + i);
             const stats = recruitment.templateStats(c, tpl);
             if (!stats) continue;
@@ -438,6 +541,63 @@
       if (S.countries[0] && S.countries[0].id !== S.playerId) errors.push('playerIndex');
       if (S.countries[0] && S.countries[0].role !== 'player') errors.push('playerRole');
       for (let i = 1; i < S.countries.length; i++) if (S.countries[i] && S.countries[i].role !== 'ai') errors.push('aiRole:' + i);
+      // B7 battles
+      if (!Number.isInteger(S.nextBattleId) || S.nextBattleId < 1) errors.push('nextBattleId');
+      if (!Array.isArray(S.battles)) errors.push('battles');
+      else {
+        const ids = new Set();
+        for (const b of S.battles) {
+          if (!b || typeof b.id !== 'string' || !b.id || ids.has(b.id)) { errors.push('battle.id'); continue; }
+          ids.add(b.id);
+          const prov = provById.get(b.provinceId);
+          const att = countryIds.has(b.attackerCountryId) ? b.attackerCountryId : null;
+          const def = countryIds.has(b.defenderCountryId) ? b.defenderCountryId : null;
+          if (!prov || !att || !def || att === def) { errors.push('battle.refs:' + b.id); continue; }
+          if (prov.controller !== def) errors.push('battle.controller:' + b.id);
+          if (!Number.isInteger(b.width) || b.width < 1) errors.push('battle.width:' + b.id);
+          if (!Number.isInteger(b.startedClock) || b.startedClock < 0) errors.push('battle.clock:' + b.id);
+          if (!Number.isInteger(b.hours) || b.hours < 0) errors.push('battle.hours:' + b.id);
+          for (const k of ['attackerCasualties', 'defenderCasualties', 'attackerEquipmentLost', 'defenderEquipmentLost']) {
+            if (!Number.isFinite(b[k]) || b[k] < 0) errors.push('battle.stats:' + b.id);
+          }
+          for (const k of ['attackerDivisions', 'defenderDivisions']) {
+            if (!Array.isArray(b[k]) || !b[k].every(id => typeof id === 'string')) errors.push('battle.divisions:' + b.id);
+          }
+        }
+      }
+      // B8 supply snapshot
+      if (!S.supply || typeof S.supply !== 'object') errors.push('supply');
+      else {
+        if (!(S.supply.clock === null || Number.isInteger(S.supply.clock))) errors.push('supply.clock');
+        if (!S.supply.provinces || typeof S.supply.provinces !== 'object') errors.push('supply.provinces');
+        else {
+          for (const pid of Object.keys(S.supply.provinces)) {
+            const e = S.supply.provinces[pid];
+            if (!e || typeof e !== 'object' || !provById.has(pid)) { errors.push('supply.province:' + pid); continue; }
+            if (!['supplied', 'shortage', 'isolated'].includes(e.status)) errors.push('supply.status:' + pid);
+            if (!Number.isFinite(e.ratio) || e.ratio < 0 || e.ratio > 1) errors.push('supply.ratio:' + pid);
+            if (!Number.isFinite(e.capacity) || e.capacity < 0 || !Number.isFinite(e.demand) || e.demand < 0) errors.push('supply.stats:' + pid);
+            if (e.connected !== true && e.connected !== false) errors.push('supply.connected:' + pid);
+          }
+        }
+        if (!S.supply.countries || typeof S.supply.countries !== 'object') errors.push('supply.countries');
+      }
+      // B9 events / ai / result
+      if (!S.events || typeof S.events !== 'object') errors.push('events');
+      else {
+        if (!Array.isArray(S.events.pending)) errors.push('events.pending');
+        else for (const p of S.events.pending) {
+          if (!p || typeof p.eventId !== 'string' || !countryIds.has(p.countryId)) errors.push('events.pending.item');
+        }
+        if (!Array.isArray(S.events.history)) errors.push('events.history');
+        if (!Array.isArray(S.events.triggered) || !S.events.triggered.every(t => typeof t === 'string')) errors.push('events.triggered');
+      }
+      if (!S.ai || typeof S.ai !== 'object' || !Number.isInteger(S.ai.lastDay) || S.ai.lastDay < 0 || !Array.isArray(S.ai.actions)) errors.push('ai');
+      if (S.result != null) {
+        const r = S.result;
+        if (typeof r !== 'object' || !['victory', 'defeat', 'draw'].includes(r.outcome) || typeof r.route !== 'string' || !Number.isInteger(r.day) || !Array.isArray(r.scores)) errors.push('result');
+        if (S.status !== 'finished') errors.push('result.status');
+      } else if (S.status === 'finished') errors.push('result.missing');
     }
     return { ok: errors.length === 0, errors };
   }

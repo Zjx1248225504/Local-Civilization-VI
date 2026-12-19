@@ -14,7 +14,7 @@ const scripts = [...html.matchAll(/<script\s+defer\s+src="([^"]+)"><\/script>/g)
 assert.deepEqual(scripts, [
   'src/core/namespace.js', 'data/presets.js', 'data/names.js', 'data/rules.js', 'data/world-fixture.js',
   'src/core/rng.js', 'src/sim/worldgen.js', 'src/sim/politics.js', 'src/sim/resources.js', 'src/sim/research.js',
-  'src/sim/construction.js', 'src/sim/production.js', 'src/sim/recruitment.js', 'src/sim/state.js', 'src/sim/tick.js', 'src/sim/commands.js',
+  'src/sim/construction.js', 'src/sim/production.js', 'src/sim/recruitment.js', 'src/sim/operations.js', 'src/sim/combat.js', 'src/sim/supply.js', 'src/sim/events.js', 'src/sim/ai.js', 'src/sim/victory.js', 'src/sim/state.js', 'src/sim/tick.js', 'src/sim/commands.js', 'src/core/save.js',
   'src/render/camera.js', 'src/render/picking.js', 'src/render/basemap.js', 'src/render/map2d.js', 'src/ui/shell.js'
 ], 'script order in index.html');
 for (const rel of scripts) assert.ok(fs.existsSync(path.join(root, rel)), 'missing script ' + rel);
@@ -30,7 +30,7 @@ vm.createContext(context);
 for (const rel of scripts) vm.runInContext(read(rel), context, { filename: rel });
 const IA = context.window.IronAtlas;
 assert.ok(IA && IA.data && IA.render && IA.ui, 'IronAtlas namespace missing');
-assert.equal(IA.ui.shell.version, 'b5');
+assert.equal(IA.ui.shell.version, 'b10');
 
 // 4. World setup presets: large reuses former huge; huge is a multi-continent super-large world.
 const presets = IA.data.presets;
@@ -152,7 +152,7 @@ for (const rel of [...scripts, ...[...html.matchAll(/<link\s+rel="stylesheet"\s+
   const src = read(rel);
   assert.ok(!/https?:\/\/(?!www\.w3\.org)/i.test(src), 'external URL in ' + rel);
   assert.ok(!/iron-atlas-lab/i.test(src), 'lab reference leaked into production: ' + rel);
-  assert.ok(!/localStorage|sessionStorage|indexedDB/.test(src), 'storage access in Stage A script ' + rel);
+  if (rel !== 'src/core/save.js') assert.ok(!/localStorage|sessionStorage|indexedDB/.test(src), 'storage access in Stage A script ' + rel);
 }
 assert.ok(!/iron-atlas-lab/i.test(html), 'lab reference in production index.html');
-console.log('PASS: script/CSS/assets, updated world presets (large 360/10-16; huge 600/16-24 multi-continent), 16-province fixture, camera/picking, B5 offline/no-storage/no-lab-leak checks');
+console.log('PASS: script/CSS/assets, updated world presets (large 360/10-16; huge 600/16-24 multi-continent), 16-province fixture, camera/picking, B10 offline/storage-boundary/no-lab-leak checks');

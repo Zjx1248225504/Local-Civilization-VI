@@ -234,3 +234,127 @@ details.tech-cat > summary span { color: #6a5f4d; font: 600 9px/1.3 var(--ia-fon
 .div-row .p-actions { margin-top: 4px; gap: 6px; align-items: center; }
 .div-up-note { color: #6a5f4d; font-size: 9px; line-height: 1.45; }
 .is-compact .tpl-card, .is-compact .tpl-editor, .is-compact .train-row, .is-compact .div-row { padding-top: 6px; padding-bottom: 6px; }
+
+/* ── 阶段 B6：集团军与作战计划 ─────────────────────────────────── */
+.ops-army-grid { display: flex; flex-direction: column; gap: 4px; margin-bottom: 7px; }
+.ops-army-row {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px;
+  background: rgba(255, 252, 244, .42); border: 1.5px solid rgba(23, 19, 15, .24);
+  color: #17130f; font-family: inherit; text-align: left; cursor: pointer;
+}
+.ops-army-row:hover { background: rgba(255, 252, 244, .78); }
+.ops-army-row.is-selected { background: #17130f; color: #fbf0dc; border-color: #17130f; box-shadow: inset 3px 0 0 #a93125; }
+.ops-army-row.is-selected small { color: #c9bba5; }
+.ops-army-row.is-selected .p-tag { background: #fbf0dc; color: #17130f; border-color: #fbf0dc; }
+.ops-army-code { flex: none; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; background: #a93125; color: #fbf0dc; font: 700 10px/1 var(--ia-font-mono); }
+.ops-army-txt { min-width: 0; flex: 1; }
+.ops-army-txt b { display: block; font-size: 11.5px; line-height: 1.45; }
+.ops-army-txt small { display: block; margin-top: 1px; font-size: 9.5px; color: #5c5141; line-height: 1.45; }
+.ops-inline-form { display: flex; align-items: flex-end; gap: 6px; margin-top: 6px; }
+.ops-inline-form label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ops-inline-form label > span { color: #4e4436; font-size: 9.5px; font-weight: 700; }
+.ops-inline-form .text-input { height: 28px; padding: 3px 7px; font-size: 10.5px; width: 100%; }
+.ops-inline-form .law-btn { padding: 5px 8px; min-height: 0; font-size: 10px; white-space: nowrap; }
+.ops-div-row, .ops-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px dashed rgba(23, 19, 15, .18); }
+.ops-div-row:last-child, .ops-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.ops-div-row b, .ops-row b { display: block; color: #17130f; font-size: 11px; line-height: 1.4; }
+.ops-div-row small, .ops-row small { display: block; margin-top: 1px; color: #6a5f4d; font-size: 9.5px; line-height: 1.45; }
+.ops-div-row .law-btn, .ops-row .law-btn { padding: 4px 8px; min-height: 0; font-size: 10px; white-space: nowrap; }
+.ops-target-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-bottom: 7px; }
+.ops-target {
+  display: flex; flex-direction: column; gap: 1px; padding: 5px 6px; text-align: left; cursor: pointer;
+  background: rgba(255, 252, 244, .42); border: 1.5px solid rgba(23, 19, 15, .24); color: #4e4436; font-family: inherit;
+}
+.ops-target b { color: #17130f; font-size: 10.5px; line-height: 1.35; }
+.ops-target small { font-size: 8.5px; line-height: 1.35; color: #6a5f4d; }
+.ops-target:hover { background: rgba(255, 252, 244, .8); }
+.ops-target.is-on { border-color: #a93125; background: rgba(255, 232, 226, .65); box-shadow: inset 0 3px 0 #a93125; }
+.ops-plan-box { margin-top: 8px; padding: 7px 8px; background: rgba(255, 252, 244, .45); border: 1.5px solid rgba(23, 19, 15, .24); border-left: 4px solid #17130f; }
+.ops-plan-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 3px; }
+.ops-plan-head b { color: #17130f; font-size: 11.5px; }
+.ops-plan-meta { display: block; margin-top: 2px; color: #5c5141; font-size: 9.5px; line-height: 1.5; }
+.ops-plan-blocked { display: block; margin-top: 3px; color: #a93125; font-size: 9.5px; font-weight: 700; line-height: 1.5; }
+.ops-plan-box .p-actions { margin-top: 6px; gap: 5px; }
+.division-list { display: flex; flex-direction: column; gap: 6px; }
+.division-card .army-code { font-size: 8.5px; }
+.division-card .army-txt small { white-space: normal; }
+.out-tag { display: inline-block; padding: 0 4px; margin-left: 2px; background: #b66b1f; color: #fbf0dc; font: 700 8px/1.35 var(--ia-font-mono); letter-spacing: .02em; vertical-align: 1px; }
+.out-empty { margin: 0; color: #938674; font-size: 10px; line-height: 1.5; }
+.is-compact .ops-army-row, .is-compact .ops-plan-box { padding-top: 5px; padding-bottom: 5px; }
+
+/* ── 阶段 B7：陆战、占领与投降 ─────────────────────────────────── */
+.battle-list { display: flex; flex-direction: column; gap: 4px; }
+.battle-row {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px;
+  background: rgba(255, 252, 244, .42); border: 1.5px solid rgba(23, 19, 15, .24);
+  border-left: 4px solid #a93125; color: #17130f; font-family: inherit; text-align: left; cursor: pointer;
+}
+button.battle-row:hover { background: rgba(255, 252, 244, .8); }
+.battle-row .battle-mark {
+  flex: none; width: 23px; height: 23px; display: flex; align-items: center; justify-content: center;
+  background: #a93125; color: #fbf0dc; font: 700 11px/1 var(--ia-font-mono);
+}
+.battle-row > div, .battle-row .battle-txt { min-width: 0; flex: 1; }
+.battle-row b { display: block; color: #17130f; font-size: 11px; line-height: 1.4; }
+.battle-row small { display: block; margin-top: 1px; color: #6a5f4d; font-size: 9.5px; line-height: 1.45; }
+.battle-row .law-btn { flex: none; padding: 4px 8px; min-height: 0; font-size: 10px; white-space: nowrap; }
+.battle-row.is-mine { background: rgba(255, 232, 226, .55); }
+.ops-war-actions { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
+#battleList { display: flex; flex-direction: column; gap: 5px; }
+#battleList .battle-row {
+  background: rgba(240, 227, 202, .035); border: 1px solid rgba(240, 227, 202, .17);
+  border-left: 3px solid var(--ia-signal); color: #eadcc5;
+}
+#battleList .battle-row:hover { background: rgba(240, 227, 202, .075); border-color: rgba(240, 227, 202, .3); }
+#battleList .battle-row .battle-mark { width: 28px; height: 28px; background: var(--ia-signal); color: #fff2dd; }
+#battleList .battle-row .battle-txt b { color: #f0e3ca; font: 700 11px/1.35 var(--ia-font-sans); white-space: normal; }
+#battleList .battle-row small { color: #978b78; white-space: normal; }
+#battleList .battle-row.is-mine { background: rgba(193, 57, 44, .14); border-left-color: #e2503c; }
+.is-compact .battle-row { padding-top: 4px; padding-bottom: 4px; }
+
+/* ── 阶段 B8：补给与包围 ─────────────────────────────────────── */
+.supply-tag {
+  display: inline-block; margin-left: 2px; padding: 0 4px; border: 1px solid currentColor;
+  font: 700 8.5px/1.4 var(--ia-font-mono); letter-spacing: .02em; white-space: nowrap; vertical-align: 1px;
+}
+.supply-tag.is-supplied { color: #3f8f6a; }
+.supply-tag.is-shortage { color: #b66b1f; background: rgba(229, 179, 97, .18); }
+.supply-tag.is-isolated { color: #a93125; background: rgba(193, 57, 44, .14); }
+.division-card.is-selected .supply-tag { color: #17130f; border-color: #17130f; background: rgba(23, 19, 15, .08); }
+.ops-army-row.is-selected .supply-tag { color: #fbf0dc; border-color: #fbf0dc; background: transparent; }
+#battleList .supply-tag { color: #84dce7; }
+.supply-row { border-left: 3px solid transparent; }
+.supply-row[data-supply-status="shortage"] { border-left-color: #b66b1f; }
+.supply-row[data-supply-status="isolated"] { border-left-color: #a93125; background: rgba(193, 57, 44, .06); }
+.is-compact .supply-row { padding-top: 4px; padding-bottom: 4px; }
+
+/* ── 阶段 B9：事件弹窗与结算界面 ───────────────────────────────── */
+.event-dialog .sheet-frame { max-width: 620px; border-top: 4px solid #a93125; }
+#eventTitle, #resultTitle, #confirmTitle { color: #15110d; font: 900 25px/1.1 var(--ia-font-display); letter-spacing: .02em; }
+.event-dialog .sheet-head { border-bottom: 1px dashed rgba(23, 19, 15, .28); }
+.event-meta { margin: 0 0 6px; color: #6a5f4d; font: 700 9.5px/1.4 var(--ia-font-mono); letter-spacing: .04em; text-transform: uppercase; }
+.event-prose { margin: 0 0 12px; color: #2c251d; font-size: 13px; line-height: 1.75; }
+.event-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.event-option { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; padding: 10px 12px; min-height: 84px; cursor: pointer; }
+.event-option b { color: #17130f; font-size: 12.5px; line-height: 1.35; }
+.event-option span { color: #4e4436; font-size: 10px; line-height: 1.5; }
+.event-option:hover { border-color: #a93125; background: rgba(255, 232, 226, .6); }
+.event-option:focus-visible { outline: 3px solid #5bdbea; outline-offset: 2px; }
+.result-dialog .sheet-frame { max-width: 680px; border-top: 4px solid #17130f; }
+.result-dialog .sheet-frame[data-outcome] { border-top-color: #a93125; }
+.result-banner { margin-bottom: 10px; }
+.result-config { margin: 6px 0 10px; color: #4e4436; font-size: 10.5px; line-height: 1.55; }
+.result-dialog .p-stat b { font-size: 15px; }
+.is-compact .event-prose { margin-bottom: 8px; font-size: 12px; }
+@media (max-width: 700px) { .event-options { grid-template-columns: 1fr; } }
+
+/* ── 阶段 B10：存档、教程与偏好 ─────────────────────────────────── */
+.save-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.save-row .p-actions { margin: 0; gap: 4px; flex-wrap: nowrap; }
+.save-row .law-btn { padding: 4px 8px; min-height: 0; font-size: 10px; white-space: nowrap; }
+.save-row[data-save-state="valid"] { border-left: 3px solid #1e8494; padding-left: 6px; }
+.save-row[data-save-state="invalid"] { border-left: 3px solid #a93125; padding-left: 6px; background: rgba(193, 57, 44, .06); }
+.save-import-label { position: relative; overflow: hidden; cursor: pointer; }
+.save-textarea { width: 100%; min-height: 64px; resize: vertical; font: 10px/1.45 var(--ia-font-mono); margin-bottom: 6px; }
+.is-compact .save-row { padding-top: 4px; padding-bottom: 4px; }
+[data-save-panel] .p-stat small { line-height: 1.45; }

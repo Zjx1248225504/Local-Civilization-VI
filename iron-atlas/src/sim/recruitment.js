@@ -10,7 +10,9 @@
   if (!IA.data || !IA.data.rules || !IA.data.rules.recruitment || !IA.data.rules.production || !IA.sim.politics || !IA.core || !IA.core.util) return;
   const rules = IA.data.rules;
   const R = rules.recruitment;
+  const SP = rules.supply || null;
   const politics = IA.sim.politics;
+  const supply = IA.sim.supply || null;
   const clamp = IA.core.util.clamp;
   const EQUIP_KEYS = rules.production.lineOrder.slice();
   const MAX_TEMPLATE_NAME = 24;
@@ -377,6 +379,7 @@
   function settleDaily(S) {
     const events = [];
     if (!S || !Array.isArray(S.countries)) return events;
+    const supply = IA.sim.supply || null;
     const day = politics.dayNumber(S.clock);
     for (const country of S.countries) {
       if (!Array.isArray(country.templates) || !country.training || !Array.isArray(country.divisions)) continue;
@@ -423,7 +426,8 @@
             templateId: item.templateId, templateVersion: item.templateVersion,
             provinceId: target, armyId: null,
             manpower: stats.manpower, equipment,
-            org: clamp(roundTo(stats.org * fill.fill, 1), 0, Math.min(R.maxOrg, stats.org))
+            org: clamp(roundTo(stats.org * fill.fill, 1), 0, Math.min(R.maxOrg, stats.org)),
+            order: null
           };
           country.divisions.push(div);
           divisions.push({ id: div.id, name: div.name, provinceId: target, org: div.org, manpower: div.manpower, equipment: copyEquipment(equipment), strength: fill.strength });
@@ -440,6 +444,7 @@
       }
       country.training.queue = remaining;
       // 4) 现役师补员（人力池 + 装备库存）与组织度恢复；新部署师从次日起补员
+      //    B8：按所在省区补给比例缩放补员/装备补充与组织度恢复，短缺/断供按日造成人力与装备损耗
       for (const d of activeBefore) {
         const template = findTemplate(country, d.templateId, d.templateVersion);
         if (!template) continue;
@@ -447,13 +452,20 @@
         if (!stats) continue;
         const beforeFill = computeFill(stats, d.manpower, d.equipment);
         const orgBefore = d.org;
+        const sup = supply ? supply.forDivision(S, country, d) : { status: 'supplied', ratio: 1 };
+        const supRatio = clamp(Number(sup.ratio == null ? 1 : sup.ratio), 0, 1);
+        const orgFloor = SP ? Math.max(0, Number(SP.orgRecoveryFloor) || 0) : 0;
+        const reinforceFloor = SP ? Math.max(0, Number(SP.reinforceFloor) || 0) : 0;
+        const orgMult = orgFloor + (1 - orgFloor) * supRatio;
+        const reinfMult = reinforceFloor + (1 - reinforceFloor) * supRatio;
         let manpowerAdded = 0;
         const equipmentAdded = {};
         for (const k of EQUIP_KEYS) equipmentAdded[k] = 0;
         let changed = false;
         const missingMan = Math.max(0, stats.manpower - d.manpower);
-        if (missingMan > 0 && country.manpower > 0) {
-          const take = Math.min(missingMan, country.manpower);
+        if (missingMan > 0 && country.manpower > 0 && reinfMult > 0) {
+          const allowMan = reinfMult >= 1 - 1e-9 ? missingMan : Math.floor(missingMan * reinfMult);
+          const take = Math.min(allowMan, country.manpower);
           if (take > 0) { country.manpower -= take; d.manpower += take; manpowerAdded = take; changed = true; }
         }
         for (const k of EQUIP_KEYS) {
@@ -461,14 +473,15 @@
           const cur = Math.min(Number(d.equipment[k]) || 0, need);
           d.equipment[k] = cur;
           const missing = need - cur;
-          if (missing > 0) {
-            const take = Math.min(missing, Math.max(0, Number(country.equipment[k]) || 0));
+          if (missing > 0 && reinfMult > 0) {
+            const allow = reinfMult >= 1 - 1e-9 ? missing : Math.floor(missing * reinfMult);
+            const take = Math.min(allow, Math.max(0, Number(country.equipment[k]) || 0));
             if (take > 0) { country.equipment[k] -= take; d.equipment[k] += take; equipmentAdded[k] = take; changed = true; }
           }
         }
         const maxOrg = Math.min(R.maxOrg, stats.org);
-        if (d.org < maxOrg) {
-          const nextOrg = Math.min(maxOrg, roundTo(d.org + R.orgRecoveryPerDay, 1));
+        if (d.org < maxOrg && orgMult > 0) {
+          const nextOrg = Math.min(maxOrg, roundTo(d.org + R.orgRecoveryPerDay * orgMult, 1));
           if (nextOrg !== d.org) { d.org = nextOrg; changed = true; }
         }
         if (changed) {
@@ -478,8 +491,32 @@
             divisionId: d.id, divisionName: d.name, provinceId: d.provinceId,
             manpowerAdded, equipmentAdded,
             orgBefore, orgAfter: d.org,
-            strengthBefore: beforeFill.strength, strengthAfter: afterFill.strength
+            strengthBefore: beforeFill.strength, strengthAfter: afterFill.strength,
+            supplyStatus: sup.status, supplyRatio: supRatio
           });
+        }
+        if (SP && supRatio < 1 - 1e-9 && d.manpower > 0) {
+          const rate = Math.max(0, Number(SP.attritionPerDay) || 0) * (1 - supRatio);
+          let manLoss = Math.floor(d.manpower * rate);
+          if (supRatio <= 1e-9 && manLoss < 1) manLoss = 1;
+          if (manLoss > 0) {
+            const oldMan = d.manpower;
+            d.manpower = Math.max(0, oldMan - manLoss);
+            manLoss = oldMan - d.manpower;
+            const manRatio = oldMan > 0 ? d.manpower / oldMan : 1;
+            let eqLost = 0;
+            for (const k of EQUIP_KEYS) {
+              const oldEq = Math.max(0, Number(d.equipment[k]) || 0);
+              const newEq = Math.max(0, Math.round(oldEq * manRatio));
+              if (newEq !== oldEq) { d.equipment[k] = newEq; eqLost += oldEq - newEq; }
+            }
+            events.push({
+              type: 'division.attrition', clock: S.clock, day, countryId: country.id,
+              divisionId: d.id, divisionName: d.name, provinceId: d.provinceId,
+              supplyStatus: sup.status, supplyRatio: supRatio,
+              manpowerLoss: manLoss, equipmentLost: eqLost, orgBefore: d.org, orgAfter: d.org
+            });
+          }
         }
       }
     }

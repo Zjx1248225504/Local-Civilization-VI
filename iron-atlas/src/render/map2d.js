@@ -40,6 +40,7 @@
 
     let mode = 'control', baseMode = null;
     let vw = 0, vh = 0, dpr = 1, running = false, reduced = false, raf = 0;
+    let overlay = null;
     const state = { hover: null, selected: null, selectedArmy: 'army-1', selectedCounter: null };
 
     function buildBase() {
@@ -182,8 +183,160 @@
       ctx.restore();
     }
 
+    function drawSupplyOverlay(ctx, inv, t) {
+      if (!overlay) return;
+      const links = overlay.supplyLinks || [];
+      if (links.length) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(91,219,234,.75)'; ctx.lineWidth = 1.8 * inv; ctx.setLineDash([5 * inv, 4 * inv]); ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (const l of links) {
+          const a = provinceById.get(l.from), b = provinceById.get(l.to);
+          if (!a || !b) continue;
+          ctx.moveTo(a.cx, a.cy); ctx.lineTo(b.cx, b.cy);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+      const hatchPoly = (p, color, alpha) => {
+        polyPath(ctx, p.poly); ctx.save();
+        ctx.globalAlpha = alpha; ctx.fillStyle = color; ctx.fill();
+        ctx.globalAlpha = 1; polyPath(ctx, p.poly); ctx.clip();
+        const xs = p.poly.map(pt => pt[0]), ys = p.poly.map(pt => pt[1]);
+        const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+        ctx.strokeStyle = color; ctx.lineWidth = 2 * inv; ctx.globalAlpha = 0.7;
+        const step = 11 * inv;
+        ctx.beginPath();
+        for (let x = minX - (maxY - minY); x < maxX + (maxY - minY); x += step) {
+          ctx.moveTo(x, minY); ctx.lineTo(x + (maxY - minY), maxY);
+        }
+        ctx.stroke();
+        ctx.restore();
+      };
+      for (const id of overlay.supplyShortageIds || []) {
+        const p = provinceById.get(id); if (!p) continue;
+        hatchPoly(p, '#ffae53', 0.2);
+      }
+      for (const id of overlay.supplyIsolatedIds || []) {
+        const p = provinceById.get(id); if (!p) continue;
+        hatchPoly(p, '#e2503c', 0.24);
+        ctx.save(); polyPath(ctx, p.poly); ctx.strokeStyle = '#e2503c'; ctx.lineWidth = 2.2 * inv; ctx.setLineDash([4 * inv, 3 * inv]); ctx.stroke(); ctx.restore();
+      }
+      for (const id of overlay.supplySourceIds || []) {
+        const p = provinceById.get(id); if (!p) continue;
+        const pulse = reduced ? 1 : 1 + Math.sin((t || 0) * 2.4) * 0.08;
+        const r = 9 * inv * pulse;
+        ctx.save(); ctx.translate(p.cx, p.cy); ctx.rotate(Math.PI / 4);
+        ctx.shadowColor = '#5bdbea'; ctx.shadowBlur = 12;
+        ctx.fillStyle = '#07131b'; ctx.strokeStyle = '#5bdbea'; ctx.lineWidth = 2.2 * inv;
+        ctx.fillRect(-r, -r, r * 2, r * 2); ctx.strokeRect(-r, -r, r * 2, r * 2);
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#5bdbea'; ctx.fillRect(-r * 0.4, -r * 0.4, r * 0.8, r * 0.8);
+        ctx.restore();
+      }
+    }
+
+    function drawControlFills(ctx, inv) {
+      if (!overlay) return;
+      const fills = overlay.controlFills || [];
+      for (const f of fills) {
+        const p = provinceById.get(f.id); if (!p) continue;
+        const xs = p.poly.map(pt => pt[0]), ys = p.poly.map(pt => pt[1]);
+        const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+        ctx.save();
+        polyPath(ctx, p.poly);
+        ctx.globalAlpha = 0.44; ctx.fillStyle = f.color || '#a93125'; ctx.fill();
+        ctx.globalAlpha = 1;
+        polyPath(ctx, p.poly); ctx.clip();
+        ctx.strokeStyle = f.player ? 'rgba(91,219,234,.34)' : 'rgba(255,174,83,.36)';
+        ctx.lineWidth = 2.2 * inv;
+        const step = 13 * inv;
+        ctx.beginPath();
+        for (let x = minX - (maxY - minY); x < maxX + (maxY - minY); x += step) {
+          ctx.moveTo(x, minY); ctx.lineTo(x + (maxY - minY), maxY);
+        }
+        ctx.stroke();
+        ctx.restore();
+        ctx.save();
+        polyPath(ctx, p.poly);
+        ctx.strokeStyle = f.player ? '#5bdbea' : '#ffae53';
+        ctx.lineWidth = 2 * inv; ctx.setLineDash([5 * inv, 4 * inv]); ctx.lineJoin = 'round';
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    function drawBattleMarkers(ctx, inv, t) {
+      if (!overlay) return;
+      const battleIds = overlay.battleProvinceIds || [];
+      for (const id of battleIds) {
+        const p = provinceById.get(id); if (!p) continue;
+        const pulse = reduced ? 1 : 1 + Math.sin((t || 0) * 3.1 + 0.6) * 0.08;
+        const ox = 20 * inv, oy = -15 * inv;
+        ctx.save();
+        ctx.translate(p.cx + ox, p.cy + oy);
+        ctx.shadowColor = '#e2503c'; ctx.shadowBlur = 14;
+        ctx.fillStyle = 'rgba(9,9,8,.9)'; ctx.strokeStyle = '#e2503c'; ctx.lineWidth = 2.2 * inv;
+        ctx.beginPath(); ctx.arc(0, 0, 11 * inv * pulse, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#f4e8d2'; ctx.lineWidth = 2.2 * inv; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(-4.6 * inv, -4.6 * inv); ctx.lineTo(4.6 * inv, 4.6 * inv); ctx.moveTo(4.6 * inv, -4.6 * inv); ctx.lineTo(-4.6 * inv, 4.6 * inv); ctx.stroke();
+        ctx.strokeStyle = '#e2503c'; ctx.lineWidth = 1 * inv;
+        ctx.beginPath(); ctx.moveTo(-6.4 * inv, 5.2 * inv); ctx.lineTo(6.4 * inv, -5.2 * inv); ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    function drawOpsOverlay(ctx, inv, t) {
+      if (!overlay) return;
+      const frontIds = overlay.frontProvinceIds || [];
+      const targetIds = overlay.targetProvinceIds || [];
+      for (const id of frontIds) {
+        const p = provinceById.get(id); if (!p) continue;
+        polyPath(ctx, p.poly); ctx.fillStyle = 'rgba(255,174,83,.10)'; ctx.fill();
+        ctx.save(); ctx.strokeStyle = '#ffae53'; ctx.lineWidth = 2.4 * inv; ctx.setLineDash([6 * inv, 4 * inv]); ctx.stroke(); ctx.restore();
+      }
+      for (const id of targetIds) {
+        const p = provinceById.get(id); if (!p) continue;
+        polyPath(ctx, p.poly); ctx.fillStyle = 'rgba(198,58,44,.22)'; ctx.fill();
+        ctx.save(); ctx.strokeStyle = '#e2503c'; ctx.lineWidth = 2.4 * inv; ctx.lineJoin = 'round'; ctx.stroke(); ctx.restore();
+      }
+      const pathIds = overlay.pathProvinceIds || [];
+      if (pathIds.length >= 2) {
+        const pts = pathIds.map(id => provinceById.get(id)).filter(Boolean);
+        ctx.save();
+        ctx.strokeStyle = '#5bdbea'; ctx.lineWidth = 2.2 * inv; ctx.setLineDash([5 * inv, 4 * inv]);
+        ctx.beginPath();
+        pts.forEach((p, i) => { if (i) ctx.lineTo(p.cx, p.cy); else ctx.moveTo(p.cx, p.cy); });
+        ctx.stroke(); ctx.setLineDash([]);
+        for (const p of pts) {
+          ctx.beginPath(); ctx.arc(p.cx, p.cy, 3.4 * inv, 0, Math.PI * 2);
+          ctx.fillStyle = '#0b1a22'; ctx.fill(); ctx.strokeStyle = '#5bdbea'; ctx.lineWidth = 1.2 * inv; ctx.stroke();
+        }
+        ctx.restore();
+      }
+      if (overlay.divisionProvinceId) {
+        const p = provinceById.get(overlay.divisionProvinceId);
+        if (p) {
+          ctx.save(); ctx.strokeStyle = '#5bdbea'; ctx.lineWidth = 2 * inv;
+          ctx.beginPath(); ctx.arc(p.cx, p.cy, 12 * inv, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+        }
+      }
+      if (overlay.attackTargetId) {
+        const a = provinceById.get(overlay.divisionProvinceId), b = provinceById.get(overlay.attackTargetId);
+        if (a && b) {
+          ctx.save(); ctx.strokeStyle = '#e2503c'; ctx.fillStyle = '#e2503c'; ctx.lineWidth = 2.6 * inv; ctx.setLineDash([6 * inv, 4 * inv]);
+          ctx.beginPath(); ctx.moveTo(a.cx, a.cy); ctx.lineTo(b.cx, b.cy); ctx.stroke(); ctx.setLineDash([]);
+          ctx.beginPath(); ctx.arc(b.cx, b.cy, 5 * inv, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+        }
+      }
+    }
+
     function drawOverlay(ctx, t) {
       const inv = fixture.meta.source === 'generated' ? clamp(0.55 / camera.scale, 1, 2.8) : 1;
+      drawControlFills(ctx, inv);
+      if (mode === 'supply') drawSupplyOverlay(ctx, inv, t);
       // 悬停/选中高亮
       const hov = state.hover ? provinceById.get(state.hover) : null;
       const sel = state.selected ? provinceById.get(state.selected) : null;
@@ -199,9 +352,11 @@
         ctx.restore();
         ctx.save(); ctx.strokeStyle = '#5bdbea'; ctx.lineWidth = 1.1 * inv; ctx.setLineDash([7 * inv, 6 * inv]); ctx.stroke(); ctx.restore();
       }
+      drawOpsOverlay(ctx, inv, t);
       drawArrow(ctx, t);
       drawBattle(ctx, t);
       (fixture.counters || []).forEach((c, i) => drawCounter(ctx, c, i, t));
+      drawBattleMarkers(ctx, inv, t);
     }
 
     function draw(now) {
@@ -250,6 +405,10 @@
       Object.assign(state, patch);
       if (reduced) draw(0);
     }
+    function setOverlay(next) {
+      overlay = next || null;
+      if (reduced) draw(0);
+    }
     function setReduced(flag) {
       reduced = !!flag;
       if (reduced) { stop(); draw(0); } else start();
@@ -276,6 +435,7 @@
       world = fixture.meta.world;
       provinceById = new Map(fixture.provinces.map(p => [p.id, p]));
       baseMode = null;
+      overlay = null;
       camera.world = { w: world.w, h: world.h };
       state.hover = null; state.selected = null; state.selectedArmy = null; state.selectedCounter = null;
       resize();
@@ -289,7 +449,7 @@
 
     resize();
     return {
-      camera, resize, setWorld, setMode, setState, setReduced, pickAt, zoomAt, panBy, resetCamera, start, stop,
+      camera, resize, setWorld, setMode, setState, setOverlay, setReduced, pickAt, zoomAt, panBy, resetCamera, start, stop,
       draw: () => draw(performance.now()),
       getMode: () => mode,
       getState: () => ({ ...state }),
