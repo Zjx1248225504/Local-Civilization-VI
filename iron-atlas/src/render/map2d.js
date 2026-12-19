@@ -9,6 +9,7 @@
   const pick = IA.render.pickProvince;
   const BASE_SCALE = 1.5;
   const MODES = ['terrain', 'control', 'supply'];
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
   function polyPath(ctx, poly) {
     ctx.beginPath();
@@ -28,14 +29,13 @@
     ctx.closePath();
   }
 
-  function createMap(canvas, fixture) {
+  function createMap(canvas, initialWorld) {
+    let fixture = initialWorld;
     const ctx = canvas.getContext('2d');
-    const world = fixture.meta.world;
+    let world = fixture.meta.world;
     const camera = new Camera(world);
-    const provinceById = new Map(fixture.provinces.map(p => [p.id, p]));
+    let provinceById = new Map(fixture.provinces.map(p => [p.id, p]));
     const base = document.createElement('canvas');
-    base.width = Math.round(world.w * BASE_SCALE);
-    base.height = Math.round(world.h * BASE_SCALE);
     const bctx = base.getContext('2d');
 
     let mode = 'control', baseMode = null;
@@ -43,6 +43,8 @@
     const state = { hover: null, selected: null, selectedArmy: 'army-1', selectedCounter: null };
 
     function buildBase() {
+      base.width = Math.round(world.w * BASE_SCALE);
+      base.height = Math.round(world.h * BASE_SCALE);
       bctx.setTransform(BASE_SCALE, 0, 0, BASE_SCALE, 0, 0);
       bctx.clearRect(0, 0, world.w, world.h);
       IA.render.basemap.paintBase(bctx, mode, fixture);
@@ -50,6 +52,12 @@
     }
 
     function safeRect() {
+      if (document.body.classList.contains('is-previewing')) {
+        const panel = document.querySelector('.wp-panel');
+        const pr = panel ? panel.getBoundingClientRect() : null;
+        const right = pr ? pr.left - 20 : vw - 20;
+        return { x: 28, y: 122, w: Math.max(260, right - 28), h: Math.max(220, vh - 146) };
+      }
       const nav = document.querySelector('.nav-rail');
       const top = document.querySelector('.topbar');
       const out = document.querySelector('.outliner');
@@ -85,13 +93,17 @@
       const f = fixture.factions[c.faction];
       const p = provinceById.get(c.province);
       if (!f || !p) return;
-      const col = f.glow;
+      const col = fixture.meta.source === 'generated' ? (c.faction === 0 ? '#5bdbea' : '#ffae53') : f.glow;
       const isArmy = c.faction === 0 && c.army === state.selectedArmy;
       const isSel = isArmy || state.selectedCounter === c.id;
       const pulse = reduced ? 0.35 : 0.35 + 0.3 * (0.5 + 0.5 * Math.sin(t * 2.1 + index * 1.2));
       const w = 58, h = 38;
       ctx.save();
       ctx.translate(p.cx, p.cy);
+      if (fixture.meta.source === 'generated') {
+        const k = Math.min(2.8, Math.max(1, 0.54 / camera.scale));
+        ctx.scale(k, k);
+      }
       // B 方案玻璃指令台兵牌：深色玻璃 + 冷青/琥珀荧光
       ctx.save();
       ctx.shadowColor = col; ctx.shadowBlur = isSel ? 20 : 9 + pulse * 5;
@@ -125,7 +137,8 @@
     }
 
     function drawArrow(ctx, t) {
-      const a = fixture.mapDecor.arrow;
+      const md = fixture.mapDecor; if (!md || !md.arrow) return;
+      const a = md.arrow;
       const p0 = { x: a.start[0], y: a.start[1] }, c = { x: a.ctrl[0], y: a.ctrl[1] }, p1 = { x: a.end[0], y: a.end[1] };
       const dx = p1.x - c.x, dy = p1.y - c.y, len = Math.hypot(dx, dy) || 1;
       const dir = { x: dx / len, y: dy / len };
@@ -156,7 +169,8 @@
     }
 
     function drawBattle(ctx, t) {
-      const b = fixture.mapDecor.battle;
+      const md = fixture.mapDecor; if (!md || !md.battle) return;
+      const b = md.battle;
       const pulse = reduced ? 1 : 1 + Math.sin(t * 2.1) * 0.055;
       ctx.save();
       ctx.translate(b.x, b.y); ctx.rotate(-0.08);
@@ -169,24 +183,25 @@
     }
 
     function drawOverlay(ctx, t) {
+      const inv = fixture.meta.source === 'generated' ? clamp(0.55 / camera.scale, 1, 2.8) : 1;
       // 悬停/选中高亮
       const hov = state.hover ? provinceById.get(state.hover) : null;
       const sel = state.selected ? provinceById.get(state.selected) : null;
       if (hov && hov.id !== (sel && sel.id)) {
         polyPath(ctx, hov.poly); ctx.fillStyle = 'rgba(239,226,202,.08)'; ctx.fill();
-        ctx.save(); ctx.strokeStyle = 'rgba(239,226,202,.72)'; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke(); ctx.restore();
+        ctx.save(); ctx.strokeStyle = 'rgba(239,226,202,.72)'; ctx.lineWidth = 2 * inv; ctx.lineJoin = 'round'; ctx.stroke(); ctx.restore();
       }
       if (sel) {
         polyPath(ctx, sel.poly); ctx.fillStyle = 'rgba(198,58,44,.17)'; ctx.fill();
         ctx.save();
         ctx.shadowColor = 'rgba(91,219,234,.75)'; ctx.shadowBlur = 12;
-        ctx.strokeStyle = '#f0e3ca'; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.stroke();
+        ctx.strokeStyle = '#f0e3ca'; ctx.lineWidth = 3 * inv; ctx.lineJoin = 'round'; ctx.stroke();
         ctx.restore();
-        ctx.save(); ctx.strokeStyle = '#5bdbea'; ctx.lineWidth = 1.1; ctx.setLineDash([7, 6]); ctx.stroke(); ctx.restore();
+        ctx.save(); ctx.strokeStyle = '#5bdbea'; ctx.lineWidth = 1.1 * inv; ctx.setLineDash([7 * inv, 6 * inv]); ctx.stroke(); ctx.restore();
       }
       drawArrow(ctx, t);
       drawBattle(ctx, t);
-      fixture.counters.forEach((c, i) => drawCounter(ctx, c, i, t));
+      (fixture.counters || []).forEach((c, i) => drawCounter(ctx, c, i, t));
     }
 
     function draw(now) {
@@ -255,6 +270,18 @@
     }
     function resetCamera() { camera.reset(); if (reduced) draw(0); }
 
+    function setWorld(nextWorld) {
+      if (!nextWorld || !nextWorld.meta || !nextWorld.meta.world || !Array.isArray(nextWorld.provinces)) return;
+      fixture = nextWorld;
+      world = fixture.meta.world;
+      provinceById = new Map(fixture.provinces.map(p => [p.id, p]));
+      baseMode = null;
+      camera.world = { w: world.w, h: world.h };
+      state.hover = null; state.selected = null; state.selectedArmy = null; state.selectedCounter = null;
+      resize();
+      if (reduced) draw(0);
+    }
+
     window.addEventListener('resize', () => { resize(); });
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && running) { cancelAnimationFrame(raf); raf = requestAnimationFrame(loop); }
@@ -262,7 +289,7 @@
 
     resize();
     return {
-      camera, resize, setMode, setState, setReduced, pickAt, zoomAt, panBy, resetCamera, start, stop,
+      camera, resize, setWorld, setMode, setState, setReduced, pickAt, zoomAt, panBy, resetCamera, start, stop,
       draw: () => draw(performance.now()),
       getMode: () => mode,
       getState: () => ({ ...state }),

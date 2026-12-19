@@ -4,17 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>Iron Atlas · 铁境风云 — 阶段 A 原型（铁幕夜哨）</title>
+  <title>Iron Atlas · 铁境风云 — 阶段 B1 世界生成与开局（铁幕夜哨）</title>
   <link rel="stylesheet" href="assets/tokens.css">
   <link rel="stylesheet" href="assets/base.css">
   <link rel="stylesheet" href="assets/layout.css">
   <link rel="stylesheet" href="assets/map.css">
   <link rel="stylesheet" href="assets/components.css">
   <link rel="stylesheet" href="assets/panels.css">
+  <link rel="stylesheet" href="assets/preview.css">
 </head>
-<body class="ia-app is-menu-open" data-prototype="stage-a" data-style="iron-nightwatch">
+<body class="ia-app is-menu-open" data-prototype="b1" data-style="iron-nightwatch">
   <a class="skip-link" href="#map">跳至地图操作</a>
-  <canvas id="map" class="map-canvas" tabindex="0" aria-label="样例战区省区地图：悬停查看省区，点击选中；拖动平移，滚轮缩放"></canvas>
+  <canvas id="map" class="map-canvas" tabindex="0" aria-label="省区地图：悬停查看省区，点击选中；拖动平移，滚轮缩放（样例战区或 B1 生成世界）"></canvas>
   <div class="map-halftone" aria-hidden="true"></div>
   <div class="map-vignette" aria-hidden="true"></div>
 
@@ -22,7 +23,7 @@
   <section class="start" id="startMenu" aria-label="主菜单">
     <div class="start-inner">
       <div class="start-copy">
-        <p class="start-kicker">EXTRA · 战时态势公报 <span>//</span> GATE S 已确认 · 铁幕夜哨</p>
+        <p class="start-kicker">EXTRA · 战时态势公报 <span>//</span> P3 / B1 · 可配置世界生成</p>
         <h1 class="start-title" aria-label="铁境风云 Iron Atlas">
           <span class="start-en" aria-hidden="true">IRON<br>ATLAS</span>
           <span class="start-cn" aria-hidden="true"><b>铁境</b><b>风云</b></span>
@@ -31,31 +32,53 @@
         <p class="start-style"><span>选定风格</span> D 铁幕公报主题配色 × B 午夜作战室发光兵牌</p>
       </div>
       <nav class="start-actions" aria-label="主菜单入口">
-        <button class="start-item" type="button" data-action="enter-map">
-          <span class="start-num">01</span><span class="start-txt"><b>进入战区原型</b><small>查看阶段 A 沙盘、HUD 与面板壳层</small></span><span class="start-go" aria-hidden="true">→</span>
+        <button class="start-item" type="button" id="startContinue" data-action="continue-campaign" hidden>
+          <span class="start-num">00</span><span class="start-txt"><b>返回当前战役</b><small id="continueDesc"></small></span><span class="start-go" aria-hidden="true">→</span>
         </button>
         <button class="start-item" type="button" data-action="open-world">
-          <span class="start-num">02</span><span class="start-txt"><b>新战役 · 世界设定</b><small>四档规模；巨型世界为多大陆特大型世界</small></span><span class="start-go" aria-hidden="true">→</span>
+          <span class="start-num">01</span><span class="start-txt"><b>开始新战役</b><small>设定四档规模、势力、大陆形态与种子 → 生成预览 → 选势力</small></span><span class="start-go" aria-hidden="true">→</span>
+        </button>
+        <button class="start-item" type="button" data-action="enter-map">
+          <span class="start-num">02</span><span class="start-txt"><b>进入样例战区</b><small>阶段 A 夹具演示（16 省区，不含正式规则）</small></span><span class="start-go" aria-hidden="true">→</span>
         </button>
         <button class="start-item" type="button" data-action="open-settings">
           <span class="start-num">03</span><span class="start-txt"><b>显示设置</b><small>减少动态 / 紧凑界面 / 高对比文字</small></span><span class="start-go" aria-hidden="true">→</span>
         </button>
         <button class="start-item" type="button" data-action="open-help">
-          <span class="start-num">04</span><span class="start-txt"><b>操作与原型说明</b><small>快捷键、样例数据边界与验收路径</small></span><span class="start-go" aria-hidden="true">→</span>
+          <span class="start-num">04</span><span class="start-txt"><b>操作与说明</b><small>快捷键、B1 世界生成边界与验收路径</small></span><span class="start-go" aria-hidden="true">→</span>
         </button>
       </nav>
       <div class="start-foot">
         <span>IRON ATLAS // 铁境风云</span>
-        <span>P2 / 阶段 A · 界面原型 · 样例夹具，不是正式对局</span>
+        <span>P3 / 阶段 B1 · 真实世界生成与开局（规则从 B2 接入）</span>
       </div>
     </div>
+  </section>
+
+  <section class="world-preview" id="worldPreview" aria-label="世界预览与势力选择" hidden>
+    <header class="wp-head">
+      <span class="eyebrow">WORLD PREVIEW · B1</span>
+      <h2>世界预览：选择你要执掌的势力</h2>
+      <p class="wp-summary" id="wpSummary"></p>
+      <p class="wp-stats" id="wpStats"></p>
+    </header>
+    <aside class="wp-panel">
+      <div class="wp-panel-head"><h3>可执掌势力</h3><span id="wpFactionCount"></span></div>
+      <div class="wp-factions" id="wpFactionList" role="listbox" aria-label="可执掌势力"></div>
+      <div class="wp-hint" id="wpHint" role="status">请选择一个势力</div>
+      <div class="wp-actions">
+        <button class="wp-btn" id="wpBack" type="button" data-action="preview-back">返回修改</button>
+        <button class="wp-btn" id="wpRegen" type="button" data-action="preview-regen">换种子重生成</button>
+        <button class="wp-btn wp-btn-red" id="wpStart" type="button" data-action="preview-start" disabled>选择势力后开始</button>
+      </div>
+    </aside>
   </section>
 
   <div class="app" id="app">
     <header class="topbar" id="topbar">
       <button class="brand" type="button" data-action="open-menu" aria-label="返回主菜单" title="返回主菜单">
         <span class="brand-mark" aria-hidden="true">IA</span>
-        <span class="brand-text"><small>IRON ATLAS // 铁境风云</small><strong>阿斯特兰王国</strong></span>
+        <span class="brand-text"><small>IRON ATLAS // 铁境风云</small><strong id="hudNation">阿斯特兰王国</strong></span>
       </button>
       <div class="tb-clock">
         <div class="clock-main"><span class="eyebrow">第 47 日 · 原型时局</span><b id="clockText">06:00</b></div>
@@ -69,16 +92,16 @@
         </div>
       </div>
       <div class="tb-res" aria-label="国家状态与战略资源">
-        <div class="res" title="政治点数"><span>PP</span><b>128</b><small>+2.4</small></div>
-        <div class="res" title="稳定度"><span>稳定</span><b>68%</b></div>
-        <div class="res" title="战争支持度"><span>战支</span><b>74%</b></div>
-        <div class="res res-stock" title="钢铁库存"><span>钢铁</span><b>420</b><small>+18</small></div>
-        <div class="res res-stock" title="燃料库存"><span>燃料</span><b>260</b><small>+9</small></div>
-        <div class="res res-stock is-short" title="橡胶库存：低于 12 日需求"><span>橡胶</span><b>88</b><small>−4</small></div>
-        <div class="res res-stock" title="稀有金属库存"><span>稀有</span><b>140</b><small>+3</small></div>
+        <div class="res" title="政治点数"><span>PP</span><b id="hudPP">128</b><small>+2.4</small></div>
+        <div class="res" title="稳定度"><span>稳定</span><b id="hudStability">68%</b></div>
+        <div class="res" title="战争支持度"><span>战支</span><b id="hudWar">74%</b></div>
+        <div class="res res-stock" title="钢铁库存"><span>钢铁</span><b id="hudSteel">420</b><small>+18</small></div>
+        <div class="res res-stock" title="燃料库存"><span>燃料</span><b id="hudFuel">260</b><small>+9</small></div>
+        <div class="res res-stock is-short" id="hudRubberRes" title="橡胶库存：低于 12 日需求"><span>橡胶</span><b id="hudRubber">88</b><small>−4</small></div>
+        <div class="res res-stock" title="稀有金属库存"><span>稀有</span><b id="hudRare">140</b><small>+3</small></div>
       </div>
       <div class="tb-actions">
-        <button type="button" data-action="open-world" title="世界设定（原型）">世界</button>
+        <button type="button" data-action="open-world" title="世界设定（B1 生成）">世界</button>
         <button type="button" data-action="open-settings" title="显示设置">设置</button>
         <button type="button" data-action="open-help" title="操作与原型说明" aria-label="帮助">?</button>
       </div>
@@ -92,7 +115,7 @@
       <button class="rail-btn" type="button" data-panel="logistics" aria-controls="drawer" aria-expanded="false"><span class="rail-glyph">勤</span><span class="rail-label">后勤</span></button>
       <button class="rail-btn" type="button" data-panel="diplomacy" aria-controls="drawer" aria-expanded="false"><span class="rail-glyph">交</span><span class="rail-label">外交</span></button>
       <button class="rail-btn" type="button" data-panel="save" aria-controls="drawer" aria-expanded="false"><span class="rail-glyph">档</span><span class="rail-label">存档</span></button>
-      <span class="rail-foot" aria-hidden="true">STAGE<br>A</span>
+      <span class="rail-foot" aria-hidden="true">STAGE<br>B1</span>
     </nav>
 
     <aside class="outliner" id="outliner" aria-label="战区与部队">
@@ -115,7 +138,7 @@
         <button class="drawer-close" type="button" data-close-drawer aria-label="关闭面板">×</button>
       </header>
       <div class="drawer-body" id="drawerBody"></div>
-      <footer class="drawer-foot"><span>阶段 A · 原型壳层</span><span>样例数据，非正式对局</span></footer>
+      <footer class="drawer-foot"><span>阶段 B1 · 生成世界</span><span>样例面板占位 · 规则从 B2 接入</span></footer>
     </section>
 
     <div class="map-modes" role="tablist" aria-label="地图模式">
@@ -168,7 +191,9 @@
 
   <script defer src="src/core/namespace.js"></script>
   <script defer src="data/presets.js"></script>
+  <script defer src="data/names.js"></script>
   <script defer src="data/world-fixture.js"></script>
+  <script defer src="src/sim/worldgen.js"></script>
   <script defer src="src/render/camera.js"></script>
   <script defer src="src/render/picking.js"></script>
   <script defer src="src/render/basemap.js"></script>

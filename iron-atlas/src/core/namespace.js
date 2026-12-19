@@ -4,6 +4,7 @@
   const IA = root.IronAtlas = root.IronAtlas || {};
   IA.core = IA.core || {};
   IA.data = IA.data || {};
+  IA.sim = IA.sim || {};
   IA.render = IA.render || {};
   IA.ui = IA.ui || {};
 

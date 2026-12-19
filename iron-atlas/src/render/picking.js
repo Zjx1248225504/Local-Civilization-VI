@@ -16,11 +16,19 @@
     return { minX, maxX, minY, maxY };
   }
 
+  // 包围盒缓存放在 WeakMap：B1 开局世界省区对象被冻结，不能把缓存字段写回省区。
+  const boxCache = new WeakMap();
+  function boxOf(p) {
+    let b = boxCache.get(p);
+    if (!b) { b = bbox(p.poly); boxCache.set(p, b); }
+    return b;
+  }
+
   IA.render.pickProvince = function pickProvince(fixture, wx, wy) {
     const provinces = fixture.provinces;
     for (let i = provinces.length - 1; i >= 0; i--) {
       const p = provinces[i];
-      const b = p._box || (p._box = bbox(p.poly));
+      const b = boxOf(p);
       if (wx < b.minX || wx > b.maxX || wy < b.minY || wy > b.maxY) continue;
       if (pointInPoly(wx, wy, p.poly)) return p.id;
     }

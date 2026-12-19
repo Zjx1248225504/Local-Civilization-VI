@@ -14,8 +14,7 @@
     plains: '#d9caa9', forest: '#a99b79', hills: '#b99f7c', mountain: '#8e7c62'
   });
   const SHADE = Object.freeze({ plains: 0, forest: 0.10, hills: 0.07, mountain: 0.24 });
-  const COUNTRY_FONT = '900 30px Impact, "Arial Black", "Microsoft YaHei", "SimHei", sans-serif';
-  const PROV_FONT = '700 15px "Microsoft YaHei", "PingFang SC", sans-serif';
+
 
   function polyPath(ctx, poly) {
     ctx.beginPath();
@@ -66,7 +65,7 @@
       const f = fixture.factions[p.owner];
       ctx.fillStyle = f ? f.color : C.neutral; ctx.fill();
       ctx.fillStyle = `rgba(0,0,0,${SHADE[p.terrain] || 0})`; ctx.fill();
-      if (p.owner === 1) { ctx.fillStyle = 'rgba(9,9,8,.14)'; ctx.fill(); }
+      if (fixture.meta.source !== 'generated' && p.owner === 1) { ctx.fillStyle = 'rgba(9,9,8,.14)'; ctx.fill(); }
     } else {
       ctx.fillStyle = p.owner === 0 ? '#1b1916' : p.owner === 1 ? '#191412' : '#151412'; ctx.fill();
       ctx.fillStyle = 'rgba(0,0,0,.12)'; ctx.fill();
@@ -128,39 +127,48 @@
   function paintLabels(ctx, mode, fixture) {
     ctx.save();
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    // 省区名：控制模式下按所属色决定文字明暗，其余模式统一墨色/米白
-    for (const p of fixture.provinces) {
-      if (p.capital) continue;
-      let fill, halo;
-      if (mode === 'control' && p.owner === 0) { fill = '#1d1813'; halo = 'rgba(246,236,214,.82)'; }
-      else if (mode === 'control' && p.owner === 1) { fill = '#f4e8d1'; halo = 'rgba(9,9,8,.82)'; }
-      else if (mode === 'supply') { fill = '#e9dcc4'; halo = 'rgba(9,9,8,.85)'; }
-      else { fill = '#1d1914'; halo = 'rgba(245,235,214,.78)'; }
-      ctx.font = PROV_FONT;
-      ctx.lineWidth = 4.4; ctx.lineJoin = 'round'; ctx.strokeStyle = halo;
-      ctx.strokeText(p.name, p.cx, p.cy + 33);
-      ctx.fillStyle = fill; ctx.fillText(p.name, p.cx, p.cy + 33);
+    const ls = fixture.meta.labelScale || 1;
+    const showProv = fixture.meta.provinceLabels !== false;
+    if (showProv) {
+      const provFont = Math.round(15 * Math.min(1.25, Math.max(0.8, ls)));
+      for (const p of fixture.provinces) {
+        if (p.capital) continue;
+        let fill, halo;
+        if (mode === 'control' && p.owner === 0) { fill = '#1d1813'; halo = 'rgba(246,236,214,.82)'; }
+        else if (mode === 'control' && p.owner === 1) { fill = '#f4e8d1'; halo = 'rgba(9,9,8,.82)'; }
+        else if (mode === 'supply') { fill = '#e9dcc4'; halo = 'rgba(9,9,8,.85)'; }
+        else { fill = '#1d1914'; halo = 'rgba(245,235,214,.78)'; }
+        ctx.font = '700 ' + provFont + 'px "Microsoft YaHei", "PingFang SC", sans-serif';
+        ctx.lineWidth = Math.max(3, 4.4 * ls); ctx.lineJoin = 'round'; ctx.strokeStyle = halo;
+        ctx.strokeText(p.name, p.cx, p.cy + 33);
+        ctx.fillStyle = fill; ctx.fillText(p.name, p.cx, p.cy + 33);
+      }
     }
-    // 国名铭牌：黑底米白粗字 + 阵营荧光条（D 主题 + B 发光提示色）
-    ctx.font = COUNTRY_FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    for (const lp of fixture.mapDecor.labelPoints) {
+    // 国名铭牌：黑底米白硬边 + 阵营色条；字号随世界大小缩放，保证两档分辨率可读。
+    const fs = Math.max(16, Math.round(30 * ls));
+    ctx.font = '900 ' + fs + 'px Impact, "Arial Black", "Microsoft YaHei", "SimHei", sans-serif';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    const padX = Math.round(17 * ls), h = Math.round(44 * ls), barW = Math.max(4, Math.round(8 * ls));
+    const shift = Math.max(2, Math.round(5 * ls));
+    for (const lp of fixture.mapDecor.labelPoints || []) {
       const f = fixture.factions[lp.faction]; if (!f) continue;
       const textW = ctx.measureText(f.name).width;
-      const padX = 17, h = 44, w = textW + padX * 2 + 8;
-      const x = Math.round(lp.x - w / 2), y = Math.round(lp.y - h / 2);
-      ctx.fillStyle = 'rgba(198,58,44,.85)'; ctx.fillRect(x + 5, y + 5, w, h);
-      ctx.fillStyle = '#0b0b0a'; ctx.fillRect(x, y, w, h);
-      ctx.strokeStyle = 'rgba(241,229,206,.82)'; ctx.lineWidth = 1.6; ctx.strokeRect(x, y, w, h);
-      ctx.fillStyle = f.glow; ctx.fillRect(x, y, 8, h);
+      const w = textW + padX * 2 + barW;
+      const baseX = Math.round(lp.x - w / 2), baseY = Math.round(lp.y - h / 2);
+      ctx.fillStyle = 'rgba(198,58,44,.85)'; ctx.fillRect(baseX + shift, baseY + shift, w, h);
+      ctx.fillStyle = '#0b0b0a'; ctx.fillRect(baseX, baseY, w, h);
+      ctx.strokeStyle = 'rgba(241,229,206,.82)'; ctx.lineWidth = Math.max(1, 1.6 * Math.min(1.4, ls)); ctx.strokeRect(baseX, baseY, w, h);
+      ctx.fillStyle = f.glow || '#ffae53'; ctx.fillRect(baseX, baseY, barW, h);
       ctx.fillStyle = '#f4e8d2';
-      ctx.fillText(f.name, x + padX + 7, y + h / 2 + 2);
+      ctx.fillText(f.name, baseX + padX + barW, baseY + h / 2 + Math.max(1, fs * 0.05));
     }
-    // 首都/胜利点标记：小菱形（带荧光边），在铭牌之外仅给无铭牌遮挡倾向
+    // 首都/枢纽菱形标记
+    const cr = Math.max(5, Math.round(8 * Math.min(1.7, Math.max(0.78, ls))));
     for (const p of fixture.provinces) {
       if (!p.capital && !p.hub) continue;
       ctx.save(); ctx.translate(p.cx, p.cy); ctx.rotate(Math.PI / 4);
-      ctx.fillStyle = '#0b0b0a'; ctx.strokeStyle = C.cream; ctx.lineWidth = 2;
-      const r = p.capital ? 8 : 5.5;
+      const r = p.capital ? cr : cr * 0.68;
+      ctx.fillStyle = '#0b0b0a'; ctx.strokeStyle = C.cream; ctx.lineWidth = Math.max(1.2, 2 * Math.min(1.4, ls));
       ctx.fillRect(-r, -r, r * 2, r * 2); ctx.strokeRect(-r, -r, r * 2, r * 2);
       ctx.fillStyle = p.capital ? C.redHot : C.cyan; ctx.fillRect(-r * 0.42, -r * 0.42, r * 0.84, r * 0.84);
       ctx.restore();
@@ -175,7 +183,7 @@
     // 省区面
     for (const p of fixture.provinces) { polyPath(ctx, p.poly); provinceFill(ctx, mode, p, fixture); }
     // 材质排线
-    if (mode !== 'supply') {
+    if (mode !== 'supply' && !fixture.meta.lightTexture) {
       for (const p of fixture.provinces) {
         if (p.terrain === 'mountain') hatch(ctx, p, '#0a0a09', 8, mode === 'terrain' ? 0.24 : 0.3, 1.25);
         else if (p.terrain === 'forest') hatch(ctx, p, mode === 'terrain' ? '#403a2d' : '#0a0a09', 11, mode === 'terrain' ? 0.16 : 0.12, 1);
