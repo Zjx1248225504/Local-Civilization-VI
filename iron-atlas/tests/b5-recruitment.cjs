@@ -13,7 +13,7 @@ const html = read('index.html');
 
 const files = [
   'src/core/namespace.js', 'data/presets.js', 'data/names.js', 'data/rules.js', 'data/world-fixture.js',
-  'src/core/rng.js', 'src/sim/worldgen.js', 'src/sim/politics.js', 'src/sim/resources.js', 'src/sim/research.js',
+  'src/core/rng.js', 'src/sim/worldgen.js', 'src/sim/terrain.js', 'src/sim/politics.js', 'src/sim/resources.js', 'src/sim/research.js',
   'src/sim/construction.js', 'src/sim/production.js', 'src/sim/recruitment.js', 'src/sim/operations.js', 'src/sim/combat.js', 'src/sim/supply.js', 'src/sim/events.js', 'src/sim/ai.js', 'src/sim/victory.js', 'src/sim/state.js', 'src/sim/tick.js', 'src/sim/commands.js'
 ];
 const context = { window: {} };
@@ -98,8 +98,8 @@ assert.deepEqual(Array.from(RC.battalionOrder), ['infantry', 'artillery', 'armor
 assert.deepEqual(Array.from(RC.supportOrder), ['engineer', 'recon', 'fieldHospital']);
 assert.equal(Object.keys(RC.battalions).length, 4);
 assert.equal(Object.keys(RC.supports).length, 3);
-assert.equal(RC.defaultTemplates.length, 2);
-assert.deepEqual(Array.from(RC.defaultTemplates, t => t.id), ['infantry', 'armor']);
+assert.equal(RC.defaultTemplates.length, 4);
+assert.deepEqual(Array.from(RC.defaultTemplates, t => t.id), ['infantry', 'armor', 'artillery', 'motorized']);
 assert.equal(RC.defaultTemplates[0].battalions.length, 4);
 assert.equal(RC.defaultTemplates[0].supports.length, 2);
 assert.equal(RC.defaultTemplates[1].battalions.length, 4);
@@ -143,7 +143,7 @@ const pid = S0.playerId;
 const me0 = S0.countries[0];
 assert.equal(stateApi.validate(S0).ok, true, 'initial B5 state valid');
 assert.equal(me0.ideologyId, 'parliament');
-assert.deepEqual(Array.from(me0.templates, t => [t.id, t.version, t.name]), [['infantry', 1, '步兵师'], ['armor', 1, '装甲师']]);
+assert.deepEqual(Array.from(me0.templates, t => [t.id, t.version, t.name]), [['infantry', 1, '步兵师'], ['armor', 1, '装甲师'], ['artillery', 1, '炮兵师'], ['motorized', 1, '摩托化师']]);
 assert.equal(me0.training.queue.length, 0);
 assert.equal(me0.training.nextId, 1);
 assert.equal(me0.nextTemplateSeq, 1);
@@ -237,7 +237,7 @@ for (const k of recruitment.EQUIP_KEYS) assert.equal(me0.equipment[k], 0, 'initi
   assert.equal(json(S0), json(S0b), 'state creation deterministic');
   for (const c of S0.countries) {
     assert.equal(c.divisions.length, 3, c.id + ' initial divisions');
-    assert.equal(c.templates.length, 2);
+    assert.equal(c.templates.length, 4);
     assert.ok(c.manpowerMax > 0 && c.manpower === c.manpowerMax);
   }
 }

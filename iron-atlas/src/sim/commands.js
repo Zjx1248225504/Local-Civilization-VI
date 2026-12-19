@@ -449,7 +449,7 @@
     let id = 'army-' + idNum;
     while (country.armies.some(a => a.id === id)) { idNum++; id = 'army-' + idNum; }
     country.nextArmyId = idNum + 1;
-    country.armies.push({ id, name, hqProvinceId: hq.id, front: null, plan: null });
+    country.armies.push({ id, name, hqProvinceId: hq.id });
     const day = politics.dayNumber(S.clock);
     pushLog(S, { clock: S.clock, day, type: 'army.created', countryId: country.id, armyId: id, name });
     return {
@@ -489,12 +489,6 @@
     const toArmyId = targetArmy ? targetArmy.id : null;
     if (fromArmyId === toArmyId) return { ok: true, events: [] };
     const events = [];
-    const oldArmy = fromArmyId ? country.armies.find(a => a.id === fromArmyId) : null;
-    if (oldArmy) {
-      const disruption = operations.disruptPlan(country, oldArmy, RO.orderDisruptPenalty, 'division_reassigned');
-      if (disruption) { disruption.clock = S.clock; disruption.day = politics.dayNumber(S.clock); events.push(disruption); }
-    }
-    if (d.order && d.order.source === 'plan') d.order = null;
     d.armyId = toArmyId;
     const day = politics.dayNumber(S.clock);
     events.unshift({
@@ -505,159 +499,17 @@
     return { ok: true, events };
   }
 
-  function armySetFront(S, cmd) {
-    const status = operations.frontStatus(S, cmd.countryId, cmd.armyId, cmd.enemyCountryId);
-    if (!status.available) return fail(status.code, { armyId: cmd.armyId == null ? null : cmd.armyId, enemyCountryId: cmd.enemyCountryId == null ? null : cmd.enemyCountryId, reason: status.reason });
+  function divisionHold(S, cmd) {
+    const status = operations.holdStatus(S, cmd.countryId, cmd.divisionId);
+    if (!status.available) return fail(status.code, { divisionId: cmd.divisionId == null ? null : cmd.divisionId, reason: status.reason });
     const country = politics.findCountry(S, cmd.countryId);
-    const army = status.army;
+    const d = status.division;
+    if (!d.order) return { ok: true, events: [] };
+    const previous = d.order.type;
+    d.order = null;
     const day = politics.dayNumber(S.clock);
-    if (status.clear) {
-      if (!army.front) return { ok: true, events: [] };
-      const hadPlan = !!army.plan;
-      const ordersCleared = operations.clearArmyOrders(country, army);
-      army.front = null;
-      army.plan = null;
-      pushLog(S, { clock: S.clock, day, type: 'army.frontCleared', countryId: country.id, armyId: army.id });
-      return { ok: true, events: [{ type: 'army.frontCleared', clock: S.clock, day, countryId: country.id, armyId: army.id, planCleared: hadPlan, ordersCleared }] };
-    }
-    if (status.unchanged) return { ok: true, events: [] };
-    const hadPlan = !!army.plan;
-    const ordersCleared = operations.clearArmyOrders(country, army);
-    army.front = { enemyCountryId: status.enemy.id, provinceIds: status.border.slice() };
-    army.plan = null;
-    // 师自动铺开到前线省区（按最少占用；可经己方控制省区移动，不瞬移）
-    const border = status.border;
-    const counts = border.map(() => 0);
-    const spread = [];
-    for (const d of country.divisions) {
-      if (d.armyId !== army.id) continue;
-      let leastIdx = 0;
-      for (let i = 1; i < border.length; i++) if (counts[i] < counts[leastIdx]) leastIdx = i;
-      counts[leastIdx]++;
-      const target = border[leastIdx];
-      if (d.provinceId === target) {
-        spread.push({ divisionId: d.id, fromProvinceId: d.provinceId, targetProvinceId: target, path: [], alreadyThere: true });
-        continue;
-      }
-      const path = operations.findPath(S, country.id, d.provinceId, target);
-      if (path && path.length) {
-        const etaHours = operations.moveHoursForPath(S, country, d, path);
-        operations.setMoveOrder(d, path, target, 'front', S.clock);
-        spread.push({ divisionId: d.id, fromProvinceId: d.provinceId, targetProvinceId: target, path: path.slice(), etaHours });
-      } else {
-        spread.push({ divisionId: d.id, fromProvinceId: d.provinceId, targetProvinceId: target, path: null, blocked: true });
-      }
-    }
-    pushLog(S, { clock: S.clock, day, type: 'army.frontSet', countryId: country.id, armyId: army.id, enemyCountryId: status.enemy.id, provinces: border.length });
-    return {
-      ok: true,
-      events: [{
-        type: 'army.frontSet', clock: S.clock, day, countryId: country.id, armyId: army.id,
-        enemyCountryId: status.enemy.id, enemyName: status.enemy.name, provinceIds: border.slice(),
-        planCleared: hadPlan, ordersCleared, spread
-      }]
-    };
-  }
-
-  function armySetOffensiveLine(S, cmd) {
-    const status = operations.offensiveStatus(S, cmd.countryId, cmd.armyId, cmd.targetProvinceIds);
-    if (!status.available) {
-      return fail(status.code, { armyId: cmd.armyId == null ? null : cmd.armyId, targetProvinceIds: Array.isArray(cmd.targetProvinceIds) ? cmd.targetProvinceIds.slice() : null, reason: status.reason });
-    }
-    const country = politics.findCountry(S, cmd.countryId);
-    const army = status.army;
-    const targets = status.targets;
-    const existing = army.plan;
-    if (existing && existing.targetProvinceIds.length === targets.length && existing.targetProvinceIds.every((id, i) => id === targets[i])) {
-      return { ok: true, events: [] };
-    }
-    const caps = operations.planCaps(country, army);
-    const created = !existing;
-    const readinessBefore = existing ? existing.readiness : 0;
-    let clearedOrders = 0;
-    if (existing) {
-      const readinessAfter = Math.max(0, readinessBefore - RO.retargetPenalty);
-      clearedOrders = operations.clearPlanOrders(country, army);
-      army.plan = { status: 'preparing', targetProvinceIds: targets.slice(), readiness: readinessAfter, readinessAcc: 0, blockedReason: null };
-    } else {
-      army.plan = { status: 'preparing', targetProvinceIds: targets.slice(), readiness: 0, readinessAcc: 0, blockedReason: null };
-    }
-    const plan = army.plan;
-    const day = politics.dayNumber(S.clock);
-    pushLog(S, { clock: S.clock, day, type: 'plan.updated', countryId: country.id, armyId: army.id, created, targets: targets.length });
-    return {
-      ok: true,
-      events: [{
-        type: 'plan.updated', clock: S.clock, day, countryId: country.id, armyId: army.id, created,
-        previousTargets: existing ? existing.targetProvinceIds.slice() : [],
-        targetProvinceIds: targets.slice(), readinessBefore, readinessAfter: plan.readiness,
-        penalty: created ? 0 : RO.retargetPenalty, maxReadiness: caps.maxReadiness, threshold: caps.threshold,
-        gainPerDay: caps.gainPerDay, clearedOrders
-      }]
-    };
-  }
-
-  function armyStartPlan(S, cmd) {
-    const country = politics.findCountry(S, cmd.countryId);
-    if (!country) return fail('country', { countryId: cmd.countryId == null ? null : cmd.countryId });
-    const army = Array.isArray(country.armies) ? country.armies.find(a => a.id === cmd.armyId) : null;
-    if (!army) return fail('army.unknown', { armyId: cmd.armyId == null ? null : cmd.armyId, reason: '集团军不存在' });
-    const plan = army.plan;
-    if (!plan) return fail('plan.none', { armyId: army.id, reason: '尚无进攻计划：请先设定前线与进攻线' });
-    if (plan.status === 'executing') return fail('plan.already_executing', { armyId: army.id, reason: '计划已在执行中' });
-    const caps = operations.planCaps(country, army);
-    if (plan.readiness < caps.threshold) {
-      return fail('plan.not_ready', {
-        armyId: army.id, required: caps.threshold, current: plan.readiness,
-        reason: `准备度不足（${plan.readiness} / ${caps.threshold}）`
-      });
-    }
-    const resumed = plan.status === 'paused';
-    plan.status = 'executing';
-    plan.blockedReason = null;
-    const day = politics.dayNumber(S.clock);
-    pushLog(S, { clock: S.clock, day, type: 'plan.started', countryId: country.id, armyId: army.id, resumed });
-    return {
-      ok: true,
-      events: [{
-        type: 'plan.started', clock: S.clock, day, countryId: country.id, armyId: army.id,
-        readiness: plan.readiness, threshold: caps.threshold, maxReadiness: caps.maxReadiness, resumed
-      }]
-    };
-  }
-
-  function armyPausePlan(S, cmd) {
-    const country = politics.findCountry(S, cmd.countryId);
-    if (!country) return fail('country', { countryId: cmd.countryId == null ? null : cmd.countryId });
-    const army = Array.isArray(country.armies) ? country.armies.find(a => a.id === cmd.armyId) : null;
-    if (!army) return fail('army.unknown', { armyId: cmd.armyId == null ? null : cmd.armyId, reason: '集团军不存在' });
-    if (!army.plan) return fail('plan.none', { armyId: army.id, reason: '尚无进攻计划' });
-    if (army.plan.status !== 'executing') return fail('plan.not_executing', { armyId: army.id, reason: '计划当前未在执行' });
-    const clearedOrders = operations.clearPlanOrders(country, army);
-    army.plan.status = 'paused';
-    army.plan.blockedReason = null;
-    const day = politics.dayNumber(S.clock);
-    pushLog(S, { clock: S.clock, day, type: 'plan.paused', countryId: country.id, armyId: army.id });
-    return {
-      ok: true,
-      events: [{ type: 'plan.paused', clock: S.clock, day, countryId: country.id, armyId: army.id, readiness: army.plan.readiness, clearedOrders }]
-    };
-  }
-
-  function armyCancelPlan(S, cmd) {
-    const country = politics.findCountry(S, cmd.countryId);
-    if (!country) return fail('country', { countryId: cmd.countryId == null ? null : cmd.countryId });
-    const army = Array.isArray(country.armies) ? country.armies.find(a => a.id === cmd.armyId) : null;
-    if (!army) return fail('army.unknown', { armyId: cmd.armyId == null ? null : cmd.armyId, reason: '集团军不存在' });
-    if (!army.plan) return fail('plan.none', { armyId: army.id, reason: '尚无进攻计划' });
-    const clearedOrders = operations.clearPlanOrders(country, army);
-    army.plan = null;
-    const day = politics.dayNumber(S.clock);
-    pushLog(S, { clock: S.clock, day, type: 'plan.canceled', countryId: country.id, armyId: army.id });
-    return {
-      ok: true,
-      events: [{ type: 'plan.canceled', clock: S.clock, day, countryId: country.id, armyId: army.id, clearedOrders }]
-    };
+    pushLog(S, { clock: S.clock, day, type: 'division.held', countryId: country.id, divisionId: d.id, provinceId: d.provinceId });
+    return { ok: true, events: [{ type: 'division.held', clock: S.clock, day, countryId: country.id, divisionId: d.id, provinceId: d.provinceId, previous }] };
   }
 
   function divisionMove(S, cmd) {
@@ -676,21 +528,11 @@
     operations.setMoveOrder(d, status.path, status.target.id, 'manual', S.clock);
     const events = [];
     const day = politics.dayNumber(S.clock);
-    let planDisrupted = null;
-    if (d.armyId) {
-      const army = country.armies.find(a => a.id === d.armyId);
-      if (army) {
-        planDisrupted = operations.disruptPlan(country, army, RO.orderDisruptPenalty, 'manual_move');
-        if (planDisrupted) { planDisrupted.clock = S.clock; planDisrupted.day = day; planDisrupted.countryId = country.id; }
-      }
-    }
     events.push({
       type: 'division.move_ordered', clock: S.clock, day, countryId: country.id, divisionId: d.id,
       fromProvinceId, targetProvinceId: status.target.id, path: status.path.slice(),
-      etaHours: status.etaHours, speed: status.speed, source: 'manual',
-      planDisrupted: planDisrupted ? { armyId: planDisrupted.armyId, readinessBefore: planDisrupted.readinessBefore, readinessAfter: planDisrupted.readinessAfter, statusAfter: planDisrupted.statusAfter } : null
+      etaHours: status.etaHours, speed: status.speed, source: 'manual'
     });
-    if (planDisrupted) events.push(planDisrupted);
     pushLog(S, { clock: S.clock, day, type: 'division.move_ordered', countryId: country.id, divisionId: d.id, to: status.target.id });
     return { ok: true, events };
   }
@@ -713,21 +555,11 @@
     d.order = { type: 'attack', targetProvinceId: status.target.id, source: 'manual' };
     const events = [];
     const day = politics.dayNumber(S.clock);
-    let planDisrupted = null;
-    if (d.armyId) {
-      const army = country.armies.find(a => a.id === d.armyId);
-      if (army) {
-        planDisrupted = operations.disruptPlan(country, army, RO.orderDisruptPenalty, 'manual_attack');
-        if (planDisrupted) { planDisrupted.clock = S.clock; planDisrupted.day = day; planDisrupted.countryId = country.id; }
-      }
-    }
     events.push({
       type: 'division.attack_ordered', clock: S.clock, day, countryId: country.id, divisionId: d.id,
       fromProvinceId: d.provinceId, targetProvinceId: status.target.id, targetControllerId: status.targetControllerId,
-      source: 'manual', note: status.note,
-      planDisrupted: planDisrupted ? { armyId: planDisrupted.armyId, readinessBefore: planDisrupted.readinessBefore, readinessAfter: planDisrupted.readinessAfter, statusAfter: planDisrupted.statusAfter } : null
+      river: !!status.river, source: 'manual', note: status.note
     });
-    if (planDisrupted) events.push(planDisrupted);
     pushLog(S, { clock: S.clock, day, type: 'division.attack_ordered', countryId: country.id, divisionId: d.id, target: status.target.id });
     return { ok: true, events };
   }
@@ -789,13 +621,9 @@
       case 'army.rename': return armyRename(S, cmd);
       case 'army.assignDivision': return armyAssign(S, cmd, false);
       case 'army.unassignDivision': return armyAssign(S, cmd, true);
-      case 'army.setFront': return armySetFront(S, cmd);
-      case 'army.setOffensiveLine': return armySetOffensiveLine(S, cmd);
-      case 'army.startPlan': return armyStartPlan(S, cmd);
-      case 'army.pausePlan': return armyPausePlan(S, cmd);
-      case 'army.cancelPlan': return armyCancelPlan(S, cmd);
       case 'division.move': return divisionMove(S, cmd);
       case 'division.attack': return divisionAttack(S, cmd);
+      case 'division.hold': return divisionHold(S, cmd);
       case 'diplomacy.declareWar': return diplomacyDeclareWar(S, cmd);
       case 'event.choose': return eventChoose(S, cmd);
       default: return fail('unknown_command', { type: cmd.type });

@@ -12,7 +12,7 @@ const html = read('index.html');
 
 const files = [
   'src/core/namespace.js', 'data/presets.js', 'data/names.js', 'data/rules.js', 'data/world-fixture.js',
-  'src/core/rng.js', 'src/sim/worldgen.js', 'src/sim/politics.js', 'src/sim/resources.js', 'src/sim/research.js',
+  'src/core/rng.js', 'src/sim/worldgen.js', 'src/sim/terrain.js', 'src/sim/politics.js', 'src/sim/resources.js', 'src/sim/research.js',
   'src/sim/construction.js', 'src/sim/production.js', 'src/sim/recruitment.js', 'src/sim/operations.js', 'src/sim/combat.js', 'src/sim/supply.js', 'src/sim/events.js', 'src/sim/ai.js', 'src/sim/victory.js', 'src/sim/state.js', 'src/sim/tick.js', 'src/sim/commands.js'
 ];
 const context = { window: {} };

@@ -42,7 +42,7 @@
     return Sstate.supply;
   }
 
-  function demandForDivision(country, division) {
+  function demandForDivision(country, division, province, Sstate) {
     if (!country || !division) return 0;
     const tpl = recruitment.findTemplate(country, division.templateId, division.templateVersion);
     if (!tpl) return 0;
@@ -50,10 +50,21 @@
     if (!stats) return 0;
     const mods = politics.combinedModifiers(country);
     const base = Math.max(0, Number(stats.supply) || 0);
-    return Math.max(0, base * (1 + (mods.supplyConsumptionMult || 0)));
+    const T = IA.sim.terrain;
+    let mult = 1;
+    if (T) {
+      if (province) mult *= T.supplyCost(province.terrain);
+      if (Sstate && province) mult *= T.lakeSupplyMult(Sstate, province.id);
+    }
+    return Math.max(0, base * (1 + (mods.supplyConsumptionMult || 0)) * mult);
   }
 
-  function terrainCostOf(p) {
+  function terrainCostOf(p, fromId, Sstate) {
+    const T = IA.sim.terrain;
+    if (T) {
+      const river = T.hasRiver(Sstate, fromId, p.id) ? T.RIVER.supplyCostMult : 1;
+      return T.supplyCost(p.terrain) * river;
+    }
     return (S.terrainCost && S.terrainCost[p.terrain]) || 1;
   }
 
@@ -65,7 +76,7 @@
     const demandByProv = new Map();
     for (const d of country.divisions || []) {
       if (!ctrlSet.has(d.provinceId)) continue;
-      demandByProv.set(d.provinceId, (demandByProv.get(d.provinceId) || 0) + demandForDivision(country, d));
+      demandByProv.set(d.provinceId, (demandByProv.get(d.provinceId) || 0) + demandForDivision(country, d, byId.get(d.provinceId), Sstate));
     }
     // 多源最大强度 Dijkstra：strength = 源容量 × decay^累计边成本
     const best = new Map();
@@ -119,7 +130,7 @@
         const np = byId.get(nb);
         if (!np) continue;
         const infra = infraByRegion.get(np.regionId) || 0;
-        const edge = terrainCostOf(np) * (np.rail ? S.railFactor : 1) * Math.max(S.minEdgeFactor, 1 - infra * S.infraSupplyBonus);
+        const edge = terrainCostOf(np, cp.id, Sstate) * (np.rail ? S.railFactor : 1) * Math.max(S.minEdgeFactor, 1 - infra * S.infraSupplyBonus);
         const nextDist = cur.dist + edge;
         if (nextDist > S.maxDistance + 1e-9) continue;
         const strength = cur.strength * Math.pow(S.distanceDecay, edge);
@@ -273,7 +284,8 @@
     if (!e) {
       const ctrl = Sstate && Sstate.supply && Sstate.supply.clock != null;
       if (!ctrl) return { status: 'supplied', ratio: 1, capacity: 1, demand: 0, connected: true, provinceId: division.provinceId };
-      return { status: 'isolated', ratio: 0, capacity: 0, demand: demandForDivision(country, division), connected: false, provinceId: division.provinceId };
+      const p = Sstate && Array.isArray(Sstate.provinces) ? Sstate.provinces.find(x => x.id === division.provinceId) : null;
+      return { status: 'isolated', ratio: 0, capacity: 0, demand: demandForDivision(country, division, p, Sstate), connected: false, provinceId: division.provinceId };
     }
     return { status: e.status, ratio: e.ratio, capacity: e.capacity, demand: e.demand, connected: e.connected, provinceId: division.provinceId, distance: e.distance };
   }
@@ -293,10 +305,6 @@
   function provinceSupply(Sstate, provinceId) {
     return entryFor(Sstate, provinceId);
   }
-  function supplyFactorForPlan(Sstate, country, army) {
-    const ratio = armyRatio(Sstate, country, army);
-    return { ratio: ratio, combatFactor: combatFactorFromRatio(ratio) };
-  }
   function statusLabel(status) {
     return status === 'supplied' ? '正常' : status === 'shortage' ? '短缺' : status === 'isolated' ? '断供' : '—';
   }
@@ -304,6 +312,6 @@
   IA.sim.supply = Object.freeze({
     refresh, tickHour, entryFor, ratioOf, combatFactorFromRatio, combatFactorForProvince,
     combatFactorForDivision, averageCombatFactor, forDivision, armyRatio, countrySupply,
-    provinceSupply, supplyFactorForPlan, demandForDivision, statusLabel
+    provinceSupply, demandForDivision, statusLabel
   });
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -143,7 +143,7 @@
     });
     const mapState = buildMapState(activeWorld, countries);
     const S = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       rulesVersion: rules.version,
       status: 'playing',
       worldId: activeWorld.meta.id,
@@ -154,6 +154,9 @@
       rng: rng.create(`sim:${activeWorld.meta.id}:${config.seed}:${countries[0].id}`),
       countries,
       provinces: mapState.provinces,
+      hydro: activeWorld.hydro && typeof activeWorld.hydro === 'object'
+        ? { rivers: (activeWorld.hydro.rivers || []).map(r => ({ ...r, pts: (r.pts || []).map(pt => pt.slice()) })), lakes: (activeWorld.hydro.lakes || []).map(l => ({ ...l, poly: (l.poly || []).map(pt => pt.slice()) })) }
+        : { rivers: [], lakes: [] },
       regions: mapState.regions,
       log: [],
       battles: [],
@@ -161,6 +164,7 @@
       supply: { clock: null, provinces: {}, countries: {} },
       events: { pending: [], history: [], triggered: [] },
       ai: { lastDay: 0, actions: [] },
+      guide: { enabled: true, step: 0, done: [] },
       result: null,
       stats: { daysElapsed: 0, lawsEnacted: 0, techsStarted: 0, techsCompleted: 0, buildingsCompleted: 0, projectsCanceled: 0, equipmentProduced: 0, divisionsTrained: 0, divisionsUpgraded: 0, trainingCanceled: 0, battlesStarted: 0, battlesWon: 0, provincesCaptured: 0, divisionsEliminated: 0, countriesCapitulated: 0 }
     };
@@ -176,14 +180,13 @@
           if (!a || typeof a.id !== 'string') continue;
           const hq = S.provinces.find(p => p.id === a.hq);
           c.armies.push({
-            id: a.id, name: String(a.name || a.id), hqProvinceId: hq && hq.controller === c.id ? hq.id : capId,
-            front: null, plan: null
+            id: a.id, name: String(a.name || a.id), hqProvinceId: hq && hq.controller === c.id ? hq.id : capId
           });
         }
       }
       if (!c.armies.length) {
-        c.armies.push({ id: 'army-1', name: '第1集团军', hqProvinceId: capId, front: null, plan: null });
-        c.armies.push({ id: 'army-2', name: '第2集团军', hqProvinceId: secondary ? secondary.id : capId, front: null, plan: null });
+        c.armies.push({ id: 'army-1', name: '第1集团军', hqProvinceId: capId });
+        c.armies.push({ id: 'army-2', name: '第2集团军', hqProvinceId: secondary ? secondary.id : capId });
       }
       let maxArmy = 0;
       for (const a of c.armies) {
@@ -241,7 +244,8 @@
   function validate(S) {
     const errors = [];
     if (!S || typeof S !== 'object') return { ok: false, errors: ['shape'] };
-    if (S.schemaVersion !== 1) errors.push('schemaVersion');
+    if (S.schemaVersion !== 2) errors.push('schemaVersion');
+    if (!S.guide || typeof S.guide.enabled !== 'boolean' || !Number.isInteger(S.guide.step) || !Array.isArray(S.guide.done)) errors.push('guide');
     if (typeof S.rulesVersion !== 'string') errors.push('rulesVersion');
     if (S.status !== 'playing' && S.status !== 'finished') errors.push('status');
     if (!Number.isInteger(S.clock) || S.clock < 0) errors.push('clock');
@@ -284,6 +288,20 @@
           const back = provById.get(nb).adjacent;
           if (!Array.isArray(back) || !back.includes(p.id)) errors.push('province.adjacency.symmetric:' + p.id);
         }
+      }
+    }
+
+    // ── hydro（河流边与省内湖泊；旧档可为空） ──
+    if (!S.hydro || typeof S.hydro !== 'object' || !Array.isArray(S.hydro.rivers) || !Array.isArray(S.hydro.lakes)) errors.push('hydro');
+    else {
+      for (const r of S.hydro.rivers) {
+        if (!r || !provById.has(r.a) || !provById.has(r.b) || r.a === r.b || !Array.isArray(r.pts) || r.pts.length < 2) { errors.push('hydro.river'); continue; }
+        const pa = provById.get(r.a);
+        if (!Array.isArray(pa.adjacent) || !pa.adjacent.includes(r.b)) errors.push('hydro.river.adjacency');
+      }
+      for (const l of S.hydro.lakes) {
+        if (!l || !provById.has(l.provinceId) || !Array.isArray(l.poly) || l.poly.length < 3
+          || !l.poly.every(pt => Array.isArray(pt) && pt.length === 2 && Number.isFinite(pt[0]) && Number.isFinite(pt[1]))) errors.push('hydro.lake');
       }
     }
 
@@ -420,30 +438,7 @@
             if (typeof a.name !== 'string' || !a.name.trim() || a.name.length > OP.maxArmyNameLength) errors.push('country.army.name:' + i);
             const hq = provById.get(a.hqProvinceId);
             if (!hq) errors.push('country.army.hq:' + i);
-            if (a.front != null) {
-              const fr = a.front;
-              if (typeof fr !== 'object' || typeof fr.enemyCountryId !== 'string' || !countryIds.has(fr.enemyCountryId) || fr.enemyCountryId === c.id) {
-                errors.push('country.army.front:' + i);
-              } else if (!Array.isArray(fr.provinceIds) || !fr.provinceIds.length || new Set(fr.provinceIds).size !== fr.provinceIds.length
-                || !fr.provinceIds.every(id => { const p = provById.get(id); return p && p.controller === c.id; })) {
-                errors.push('country.army.front:' + i);
-              }
-            }
-            if (a.plan != null) {
-              const pl = a.plan;
-              if (!a.front || typeof pl !== 'object' || !['preparing', 'executing', 'paused'].includes(pl.status)) {
-                errors.push('country.plan:' + i);
-              } else if (!Array.isArray(pl.targetProvinceIds) || !pl.targetProvinceIds.length || new Set(pl.targetProvinceIds).size !== pl.targetProvinceIds.length
-                || !pl.targetProvinceIds.every(id => { const p = provById.get(id); return p && p.controller === a.front.enemyCountryId; })) {
-                errors.push('country.plan.targets:' + i);
-              } else if (!Number.isInteger(pl.readiness) || pl.readiness < 0 || pl.readiness > 100) {
-                errors.push('country.plan.readiness:' + i);
-              } else if (!Number.isFinite(pl.readinessAcc) || pl.readinessAcc < 0 || pl.readinessAcc >= 1.000001) {
-                errors.push('country.plan.acc:' + i);
-              } else if (pl.blockedReason != null && typeof pl.blockedReason !== 'string') {
-                errors.push('country.plan.blocked:' + i);
-              }
-            }
+            if (a.front != null || a.plan != null) errors.push('country.army.legacy:' + i);
           }
         }
         if (!c || !Number.isInteger(c.nextDivisionId) || c.nextDivisionId < 1 || !Number.isInteger(c.nextTemplateSeq) || c.nextTemplateSeq < 1) {
@@ -511,7 +506,7 @@
             if (!('order' in d)) errors.push('country.division.order:' + i);
             else if (d.order != null) {
               const o = d.order;
-              if (typeof o !== 'object' || !['move', 'attack'].includes(o.type) || typeof o.targetProvinceId !== 'string' || !['manual', 'plan', 'front'].includes(o.source)) {
+              if (typeof o !== 'object' || !['move', 'attack'].includes(o.type) || typeof o.targetProvinceId !== 'string' || o.source !== 'manual') {
                 errors.push('country.division.order:' + i);
               } else if (o.type === 'move') {
                 const tp = provById.get(o.targetProvinceId);

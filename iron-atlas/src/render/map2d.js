@@ -37,11 +37,12 @@
     let provinceById = new Map(fixture.provinces.map(p => [p.id, p]));
     const base = document.createElement('canvas');
     const bctx = base.getContext('2d');
+    const ocean = IA.render.ocean ? IA.render.ocean.create(fixture) : null;
 
     let mode = 'control', baseMode = null;
     let vw = 0, vh = 0, dpr = 1, running = false, reduced = false, raf = 0;
     let overlay = null;
-    const state = { hover: null, selected: null, selectedArmy: 'army-1', selectedCounter: null };
+    const state = { hover: null, selected: null, selectedArmy: 'army-1', selectedCounter: null, selectedDivision: null };
 
     function buildBase() {
       base.width = Math.round(world.w * BASE_SCALE);
@@ -355,7 +356,23 @@
       drawOpsOverlay(ctx, inv, t);
       drawArrow(ctx, t);
       drawBattle(ctx, t);
-      (fixture.counters || []).forEach((c, i) => drawCounter(ctx, c, i, t));
+      const tokens = Array.isArray(fixture.unitTokens) ? fixture.unitTokens : null;
+      if (tokens && IA.render.units25d) {
+        for (const id of overlay && overlay.moveProvinceIds || []) {
+          const p = provinceById.get(id); if (!p) continue;
+          polyPath(ctx, p.poly); ctx.save(); ctx.strokeStyle = 'rgba(91,219,234,.62)'; ctx.lineWidth = 1.8 * inv; ctx.setLineDash([5 * inv, 4 * inv]); ctx.stroke(); ctx.restore();
+        }
+        const k = clamp(0.54 / camera.scale, 1, 2.8);
+        const sorted = tokens.map(tok => ({ tok, p: provinceById.get(tok.provinceId) }))
+          .sort((a, b) => (a.tok.y - b.tok.y) || (a.p ? a.p.cy - (b.p ? b.p.cy : 0) : 0));
+        for (const { tok } of sorted) {
+          if (!Number.isFinite(tok.x) || !Number.isFinite(tok.y)) continue;
+          const sel = !!tok.selected || (state.selectedDivision && tok.divisionId === state.selectedDivision);
+          IA.render.units25d.drawToken(ctx, { ...tok, k, quietLabel: reduced }, t, sel, 0);
+        }
+      } else {
+        (fixture.counters || []).forEach((c, i) => drawCounter(ctx, c, i, t));
+      }
       drawBattleMarkers(ctx, inv, t);
     }
 
@@ -369,6 +386,7 @@
       const s = camera.scale;
       const dx = camera.anchorX - camera.x * s, dy = camera.anchorY - camera.y * s;
       ctx.drawImage(base, dx, dy, world.w * s, world.h * s);
+      if (ocean) ocean.draw(ctx, camera, mode, reduced ? 0 : t, reduced);
       ctx.save();
       ctx.translate(dx, dy); ctx.scale(s, s);
       drawOverlay(ctx, reduced ? 0 : t);
@@ -391,6 +409,7 @@
       dpr = Math.min(2, window.devicePixelRatio || 1);
       canvas.width = Math.round(vw * dpr); canvas.height = Math.round(vh * dpr);
       camera.setSafe(safeRect(), true);
+      if (ocean) ocean.resize(vw, vh);
       draw(performance.now());
       if (reduced) draw(performance.now());
     }
@@ -418,6 +437,19 @@
       const p = camera.toWorld(clientX - r.left, clientY - r.top);
       return pick(fixture, p.x, p.y);
     }
+    function pickUnitAt(clientX, clientY) {
+      const tokens = fixture.unitTokens;
+      if (!Array.isArray(tokens) || !tokens.length) return null;
+      const r = canvas.getBoundingClientRect();
+      const sx = clientX - r.left, sy = clientY - r.top;
+      let best = null, bestD = 25;
+      for (const tok of tokens) {
+        const q = camera.toScreen(tok.x, tok.y);
+        const d = Math.hypot(q.x - sx, q.y - 4 - sy);
+        if (d < bestD) { bestD = d; best = tok; }
+      }
+      return best;
+    }
     function zoomAt(clientX, clientY, factor) {
       const r = canvas.getBoundingClientRect();
       camera.zoomAt(clientX - r.left, clientY - r.top, factor);
@@ -437,7 +469,8 @@
       baseMode = null;
       overlay = null;
       camera.world = { w: world.w, h: world.h };
-      state.hover = null; state.selected = null; state.selectedArmy = null; state.selectedCounter = null;
+      state.hover = null; state.selected = null; state.selectedArmy = null; state.selectedCounter = null; state.selectedDivision = null;
+      if (ocean) ocean.setWorld(fixture);
       resize();
       if (reduced) draw(0);
     }
@@ -449,7 +482,7 @@
 
     resize();
     return {
-      camera, resize, setWorld, setMode, setState, setOverlay, setReduced, pickAt, zoomAt, panBy, resetCamera, start, stop,
+      camera, resize, setWorld, setMode, setState, setOverlay, setReduced, pickAt, pickUnitAt, zoomAt, panBy, resetCamera, start, stop,
       draw: () => draw(performance.now()),
       getMode: () => mode,
       getState: () => ({ ...state }),

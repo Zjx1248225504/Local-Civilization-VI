@@ -13,7 +13,7 @@ const html = read('index.html');
 
 const files = [
   'src/core/namespace.js', 'data/presets.js', 'data/names.js', 'data/rules.js', 'data/world-fixture.js',
-  'src/core/rng.js', 'src/sim/worldgen.js', 'src/sim/politics.js', 'src/sim/resources.js', 'src/sim/research.js',
+  'src/core/rng.js', 'src/sim/worldgen.js', 'src/sim/terrain.js', 'src/sim/politics.js', 'src/sim/resources.js', 'src/sim/research.js',
   'src/sim/construction.js', 'src/sim/production.js', 'src/sim/recruitment.js', 'src/sim/operations.js',
   'src/sim/combat.js', 'src/sim/supply.js', 'src/sim/events.js', 'src/sim/ai.js', 'src/sim/victory.js',
   'src/sim/state.js', 'src/sim/tick.js', 'src/sim/commands.js', 'src/core/save.js'
@@ -45,7 +45,7 @@ function fakeStorage(opts) {
 
 // ── 1. Data table & API ────────────────────────────────────────
 assert.ok(Object.isFrozen(SAVE));
-assert.equal(SAVE.schemaVersion, 1);
+assert.equal(SAVE.schemaVersion, 2);
 assert.equal(SAVE.slots, 3);
 assert.equal(SAVE.autoSaveIntervalDays, 3);
 assert.equal(SAVE.keyPrefix, 'iron-atlas:');
@@ -75,7 +75,7 @@ assert.equal(stateApi.validate(S0).ok, true);
   assert.equal(typeof text, 'string');
   const parsed = saveApi.parse(text);
   assert.equal(parsed.ok, true, JSON.stringify(parsed));
-  assert.equal(parsed.payload.schema, 1);
+  assert.equal(parsed.payload.schema, 2);
   assert.equal(parsed.payload.worldConfig.seed, active.meta.config.seed);
   assert.equal(parsed.payload.meta.seed, active.meta.config.seed);
   assert.equal(parsed.payload.activeWorld.meta.id, active.meta.id);
@@ -128,8 +128,8 @@ assert.equal(stateApi.validate(S0).ok, true);
   for (const c of raw.sim.countries) { delete c.eventFlags; delete c.capitulated; delete c.atWar; }
   const mig = saveApi.migrate(raw);
   assert.equal(mig.ok, true, JSON.stringify(mig));
-  assert.deepEqual(plain(mig.migrations), ['v0->v1']);
-  assert.equal(mig.payload.schema, 1);
+  assert.deepEqual(plain(mig.migrations), ['v0->v1', 'v1->v2']);
+  assert.equal(mig.payload.schema, 2);
   assert.deepEqual(plain(mig.payload.sim.supply), { clock: null, provinces: {}, countries: {} });
   assert.deepEqual(plain(mig.payload.sim.events), { pending: [], history: [], triggered: [] });
   assert.deepEqual(plain(mig.payload.sim.ai), { lastDay: 0, actions: [] });
@@ -138,7 +138,7 @@ assert.equal(stateApi.validate(S0).ok, true);
   // after migrate through parse: supply snapshot remains valid but clock null; validation accepts
   const parsedMig = saveApi.parse(JSON.stringify(raw));
   assert.equal(parsedMig.ok, true, JSON.stringify(parsedMig));
-  assert.deepEqual(plain(parsedMig.migrations), ['v0->v1']);
+  assert.deepEqual(plain(parsedMig.migrations), ['v0->v1', 'v1->v2']);
   assert.equal(stateApi.validate(parsedMig.sim).ok, true, 'migrated sim valid');
   // unsupported schema
   const newRaw = saveApi.buildPayload(S0, active); newRaw.schema = 99;

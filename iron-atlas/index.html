@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <link rel="icon" href="data:,">
-  <title>Iron Atlas · 铁境风云 — 阶段 B10 存档、教程与可用性（铁幕夜哨）</title>
+  <title>Iron Atlas · 铁境风云 — 直接指挥、九类地形与 2.5D 立体兵牌</title>
   <link rel="stylesheet" href="assets/tokens.css">
   <link rel="stylesheet" href="assets/base.css">
   <link rel="stylesheet" href="assets/layout.css">
@@ -91,6 +91,7 @@
           <button type="button" data-speed="4" aria-pressed="false" title="4 档（键 4）">4</button>
           <button type="button" data-speed="5" aria-pressed="false" title="5 档（键 5）">5</button>
         </div>
+        <button class="end-day-btn" id="endDayBtn" type="button" title="推进到下一个 24:00 并暂停；遇事件或战斗提前停下" hidden>结束今日</button>
       </div>
       <div class="tb-res" aria-label="国家状态与战略资源">
         <div class="res" title="政治点数"><span>PP</span><b id="hudPP">128</b><small>+2.4</small></div>
@@ -102,6 +103,7 @@
         <div class="res res-stock" title="稀有金属库存"><span>稀有</span><b id="hudRare">140</b><small>+3</small></div>
       </div>
       <div class="tb-actions">
+        <button type="button" id="advisorToggle" title="打开 / 收起顾问卡" hidden>顾问</button>
         <button type="button" data-action="open-world" title="世界设定（B10 生成）">世界</button>
         <button type="button" data-action="open-settings" title="显示设置">设置</button>
         <button type="button" data-action="open-help" title="操作与 B10 说明" aria-label="帮助">?</button>
@@ -153,6 +155,17 @@
       <span class="mode-legend" id="modeLegend"></span>
     </div>
 
+    <aside class="guide-card" id="guideCard" hidden aria-label="顾问与上手引导" aria-live="polite">
+      <header class="guide-head">
+        <div><span class="eyebrow">ADVISOR · 顾问</span><b id="guideTitle">先定两件国策</b></div>
+        <button class="icon-x" id="guideHide" type="button" aria-label="隐藏顾问卡" title="隐藏顾问卡（可在帮助中重新打开）">×</button>
+      </header>
+      <p class="guide-text" id="guideText"></p>
+      <div class="guide-actions" id="guideActions"></div>
+      <div class="guide-progress" id="guideProgress" aria-label="引导进度"></div>
+      <div class="guide-brief" id="guideBrief" hidden></div>
+    </aside>
+
     <aside class="province-card" id="provinceCard" aria-label="选中省区信息" hidden>
       <header><span class="eyebrow" id="pcKicker">SELECTED PROVINCE</span><button class="icon-x" type="button" id="pcClose" aria-label="取消选中省区">×</button></header>
       <h3 id="pcName"></h3>
@@ -166,16 +179,16 @@
       <p class="pc-note" id="pcNote"></p>
     </aside>
 
-    <footer class="command-bar" id="commandBar" aria-label="作战计划">
-      <div class="cmd-badge" id="cmdBadge">A1</div>
+    <footer class="command-bar unit-bar" id="unitBar" aria-label="选中部队指挥" hidden>
+      <div class="cmd-badge" id="cmdBadge">师</div>
       <div class="cmd-main">
-        <div class="cmd-title"><b id="cmdArmy">第1集团军 · 西线</b><small id="cmdDesc"></small></div>
-        <div class="cmd-plan"><span class="cmd-status" id="cmdStatus">计划：准备中</span><div class="meter"><i id="cmdMeter" style="width:74%"></i></div><b id="cmdPercent">74%</b></div>
+        <div class="cmd-title"><b id="cmdArmy">未选中部队</b><small id="cmdDesc">点击地图上的立体兵牌或右侧师列表选择部队</small></div>
+        <div class="cmd-plan"><span class="cmd-status" id="cmdStatus">直接指挥：移动、进攻或驻守</span></div>
       </div>
       <div class="cmd-actions">
-        <button class="cbtn" id="opsOpen" type="button" data-action="open-ops" hidden title="集团军编组、前线、进攻线与计划">集团军与计划…</button>
-        <button class="cbtn cbtn-red" id="planPrimary" type="button">开始执行</button>
-        <button class="cbtn" id="planCancel" type="button">取消计划</button>
+        <button class="cbtn" id="unitOpen" type="button" data-action="open-ops" title="打开集团军编组">编组…</button>
+        <button class="cbtn" id="unitHold" type="button" data-action="unit-hold" title="停止当前移动或进攻命令，留在当前省区">驻守</button>
+        <button class="cbtn cbtn-red" id="unitDeselect" type="button" data-action="unit-deselect" title="取消选中部队">取消选中</button>
       </div>
     </footer>
   </div>
@@ -233,6 +246,7 @@
   <script defer src="data/world-fixture.js"></script>
   <script defer src="src/core/rng.js"></script>
   <script defer src="src/sim/worldgen.js"></script>
+  <script defer src="src/sim/terrain.js"></script>
   <script defer src="src/sim/politics.js"></script>
   <script defer src="src/sim/resources.js"></script>
   <script defer src="src/sim/research.js"></script>
@@ -248,10 +262,13 @@
   <script defer src="src/sim/state.js"></script>
   <script defer src="src/sim/tick.js"></script>
   <script defer src="src/sim/commands.js"></script>
+  <script defer src="src/sim/advisor.js"></script>
   <script defer src="src/core/save.js"></script>
   <script defer src="src/render/camera.js"></script>
   <script defer src="src/render/picking.js"></script>
   <script defer src="src/render/basemap.js"></script>
+  <script defer src="src/render/ocean.js"></script>
+  <script defer src="src/render/units25d.js"></script>
   <script defer src="src/render/map2d.js"></script>
   <script defer src="src/ui/shell.js"></script>
 </body>

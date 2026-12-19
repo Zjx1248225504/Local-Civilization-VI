@@ -88,6 +88,36 @@
       p.schema = 1;
       migrations.push('v0->v1');
     }
+    if (schema < 2) {
+      const S = p.sim;
+      if (!S || typeof S !== 'object') return fail('save.invalid', '旧版存档缺少局面数据');
+      if (!S.guide || typeof S.guide !== 'object') S.guide = { enabled: false, step: 0, done: [] };
+      if (!Number.isInteger(S.guide.step) || S.guide.step < 0) S.guide.step = 0;
+      if (!Array.isArray(S.guide.done)) S.guide.done = [];
+      if (typeof S.guide.enabled !== 'boolean') S.guide.enabled = false;
+      S.schemaVersion = 2;
+      for (const c of Array.isArray(S.countries) ? S.countries : []) {
+        if (!c || typeof c !== 'object') continue;
+        for (const a of Array.isArray(c.armies) ? c.armies : []) {
+          if (!a || typeof a !== 'object') continue;
+          delete a.front; delete a.plan;
+        }
+        for (const d of Array.isArray(c.divisions) ? c.divisions : []) {
+          if (!d || !d.order) continue;
+          if (d.order.source !== 'manual') d.order = null;
+        }
+      }
+      if (p.activeWorld && typeof p.activeWorld === 'object') {
+        if (!p.activeWorld.hydro || typeof p.activeWorld.hydro !== 'object') p.activeWorld.hydro = { rivers: [], lakes: [] };
+        if (!Array.isArray(p.activeWorld.hydro.rivers)) p.activeWorld.hydro.rivers = [];
+        if (!Array.isArray(p.activeWorld.hydro.lakes)) p.activeWorld.hydro.lakes = [];
+        if (!S.hydro || typeof S.hydro !== 'object') S.hydro = { rivers: [], lakes: [] };
+        if (!Array.isArray(S.hydro.rivers)) S.hydro.rivers = [];
+        if (!Array.isArray(S.hydro.lakes)) S.hydro.lakes = [];
+      }
+      p.schema = 2;
+      migrations.push('v1->v2');
+    }
     if (!p.worldConfig && p.activeWorld && p.activeWorld.meta && p.activeWorld.meta.config) p.worldConfig = { ...p.activeWorld.meta.config };
     p.schema = SCHEMA;
     return { ok: true, payload: p, migrations: migrations };

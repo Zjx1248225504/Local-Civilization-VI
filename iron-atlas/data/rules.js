@@ -23,6 +23,64 @@
       months: ['初春月', '仲春月', '暮春月', '初夏月', '仲夏月', '暮夏月', '初秋月', '仲秋月', '暮秋月', '初冬月', '仲冬月', '暮冬月']
     },
     speedHoursPerSecond: [0, 1, 2, 4, 8, 16],
+    terrain: {
+      order: ['plains', 'grassland', 'forest', 'dense_forest', 'hills', 'mountain', 'marsh', 'desert', 'tundra'],
+      types: {
+        plains: {
+          label: '平原', short: '平原', moveCost: 1, width: 24, defenseBonus: 0, supplyCost: 1, orgRecoveryMult: 1,
+          moveByGroup: {}, attackMod: {}, defenseMod: {},
+          desc: '开阔平地，行军与补给通畅，没有额外攻防修正。'
+        },
+        grassland: {
+          label: '草原', short: '草原', moveCost: 1, width: 24, defenseBonus: 0, supplyCost: 1, orgRecoveryMult: 1,
+          moveByGroup: {}, attackMod: { armor: 0.10, motorized: 0.10 }, defenseMod: {},
+          desc: '牧草与低矮植被覆盖的开阔地：摩托化与装甲部队进攻 +10%。'
+        },
+        forest: {
+          label: '森林', short: '森林', moveCost: 1.25, width: 20, defenseBonus: 0.15, supplyCost: 1.05, orgRecoveryMult: 1,
+          moveByGroup: {}, attackMod: { armor: -0.15 }, defenseMod: { infantry: 0.10 },
+          desc: '林木遮蔽视线：步兵防御 +10%，装甲进攻 −15%，守方获得地形防御。'
+        },
+        dense_forest: {
+          label: '深林', short: '深林', moveCost: 1.5, width: 14, defenseBonus: 0.25, supplyCost: 1.1, orgRecoveryMult: 0.95,
+          moveByGroup: { armor: 1.5, motorized: 1.5 }, attackMod: { armor: -0.25, motorized: -0.25 }, defenseMod: { infantry: 0.10 },
+          desc: '茂密原始林：步兵防御 +10%；装甲与摩托化进攻 −25%、行军耗时再 ×1.5，炮兵与车辆难以展开，补给 +10%。'
+        },
+        hills: {
+          label: '丘陵', short: '丘陵', moveCost: 1.5, width: 16, defenseBonus: 0.25, supplyCost: 1.1, orgRecoveryMult: 0.95,
+          moveByGroup: { armor: 1.25, motorized: 1.25 }, attackMod: { artillery: 0.10 }, defenseMod: {},
+          desc: '起伏高地便于炮兵设置观察所：炮兵进攻 +10%，摩托化与装甲行军耗时再 ×1.25。'
+        },
+        mountain: {
+          label: '山地', short: '山地', moveCost: 2, width: 10, defenseBonus: 0.40, supplyCost: 1.3, orgRecoveryMult: 0.9,
+          moveByGroup: { armor: 1.5, motorized: 1.5 }, attackMod: { armor: -0.30, motorized: -0.30 }, defenseMod: { infantry: 0.10 },
+          desc: '险峻山区：守方大幅获益；步兵防御 +10%；装甲与摩托化进攻 −30%、行军耗时再 ×1.5，补给困难。'
+        },
+        marsh: {
+          label: '沼泽', short: '沼泽', moveCost: 1.75, width: 14, defenseBonus: 0.10, supplyCost: 1.15, orgRecoveryMult: 0.85,
+          moveByGroup: { armor: 1.5, motorized: 1.5 }, attackMod: { armor: -0.25, motorized: -0.25 }, defenseMod: {},
+          desc: '泥泞湿地：装甲与摩托化进攻 −25%、行军耗时再 ×1.5；补给消耗 +15%，组织恢复减慢。'
+        },
+        desert: {
+          label: '沙漠', short: '沙漠', moveCost: 1.25, width: 22, defenseBonus: 0, supplyCost: 1.25, orgRecoveryMult: 0.75,
+          moveByGroup: { armor: 0.85, motorized: 0.85 }, attackMod: {}, defenseMod: {},
+          desc: '干旱沙海：补给消耗 +25%，每日组织恢复 −25%；平坦沙地让摩托化与装甲行军耗时 ×0.85。'
+        },
+        tundra: {
+          label: '冻土', short: '冻土', moveCost: 1.25, width: 20, defenseBonus: 0, supplyCost: 1.1, orgRecoveryMult: 0.85,
+          moveByGroup: { armor: 1.25, motorized: 1.25 }, attackMod: {}, defenseMod: {},
+          desc: '寒冷冻原：补给消耗 +10%，每日组织恢复 −15%；摩托化与装甲行军耗时 ×1.25。'
+        }
+      },
+      river: {
+        label: '河流', moveCostMult: 1.25, attackMult: 0.85, supplyCostMult: 1.1,
+        desc: '河流沿省界分布：跨河移动耗时 ×1.25；渡河进攻输出 −15%。'
+      },
+      lake: {
+        label: '湖泊', orgRecoveryPerDay: 1, supplyDemandMult: 0.9,
+        desc: '省内淡水湖：驻军每日组织度恢复 +1，补给需求 −10%。'
+      }
+    },
     politics: {
       basePpDaily: 2.4,
       stabilityFactorBase: 0.75,
@@ -251,7 +309,9 @@
       defaultDivisionTemplate: 'infantry',
       defaultTemplates: [
         { id: 'infantry', name: '步兵师', battalions: ['infantry', 'infantry', 'infantry', 'infantry'], supports: ['engineer', 'fieldHospital'] },
-        { id: 'armor', name: '装甲师', battalions: ['armor', 'armor', 'motorized', 'infantry'], supports: ['recon', 'engineer', 'fieldHospital'] }
+        { id: 'armor', name: '装甲师', battalions: ['armor', 'armor', 'motorized', 'infantry'], supports: ['recon', 'engineer', 'fieldHospital'] },
+        { id: 'artillery', name: '炮兵师', battalions: ['artillery', 'artillery', 'artillery', 'infantry'], supports: ['recon', 'engineer', 'fieldHospital'] },
+        { id: 'motorized', name: '摩托化师', battalions: ['motorized', 'motorized', 'infantry', 'artillery'], supports: ['engineer', 'fieldHospital'] }
       ],
       battalionOrder: ['infantry', 'artillery', 'armor', 'motorized'],
       supportOrder: ['engineer', 'recon', 'fieldHospital'],
@@ -302,19 +362,10 @@
     operations: {
       maxArmies: 8,
       maxArmyNameLength: 24,
-      maxTargetsPerLine: 24,
       moveBaseHours: 24,
       terrainMoveCost: { plains: 1, forest: 1.25, hills: 1.5, mountain: 2 },
-      baseReadinessGainPerDay: 20,
-      baseReadinessCap: 70,
-      minReadinessCap: 60,
-      executeThreshold: 60,
-      reconGainBonus: 0.15,
-      engineerGainBonus: 0.15,
-      orderDisruptPenalty: 25,
-      retargetPenalty: 25,
       powerWeights: { softAttack: 1, hardAttack: 1, defense: 0.5, breakthrough: 0.5 },
-      attackNote: '战斗将在下一小时按 B7 规则结算（交战/占领）'
+      attackNote: '战斗将在下一小时按相邻陆战规则自动结算'
     },
     combat: {
       terrain: {
@@ -346,8 +397,7 @@
       combatFloor: 0.35,
       orgRecoveryFloor: 0,
       reinforceFloor: 0,
-      attritionPerDay: 0.02,
-      planBlockRatio: 0.3
+      attritionPerDay: 0.02
     },
     ai: {
       maxActions: 1500,      firstDecisionDay: 12,
@@ -434,7 +484,7 @@
       }
     ],
     save: {
-      schemaVersion: 1,
+      schemaVersion: 2,
       slots: 3,
       autoSaveIntervalDays: 3,
       keyPrefix: 'iron-atlas:',

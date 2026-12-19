@@ -109,6 +109,24 @@
     if (!stats) return null;
     return { ...stats, id: template.id, version: template.version, name: template.name, createdDay: template.createdDay };
   }
+  function primaryGroup(country, division) {
+    if (!division) return 'infantry';
+    const tpl = findTemplate(country, division.templateId, division.templateVersion);
+    if (!tpl || !Array.isArray(tpl.battalions)) return 'infantry';
+    const counts = { infantry: 0, artillery: 0, armor: 0, motorized: 0 };
+    for (const id of tpl.battalions) {
+      const u = R.battalions[id];
+      if (u && counts[u.group] != null) counts[u.group]++;
+    }
+    const priority = ['armor', 'motorized', 'artillery', 'infantry'];
+    let best = 'infantry', bestN = -1;
+    for (const g of priority) if (counts[g] > bestN) { best = g; bestN = counts[g]; }
+    return best;
+  }
+  function primaryGlyph(country, division) {
+    const g = primaryGroup(country, division);
+    return g === 'armor' ? 'armor' : g === 'artillery' ? 'arty' : g === 'motorized' ? 'motorized' : 'inf';
+  }
   function copyEquipment(src) {
     const out = {};
     for (const k of EQUIP_KEYS) out[k] = Math.max(0, Math.round(Number(src && src[k]) || 0));
@@ -481,7 +499,11 @@
         }
         const maxOrg = Math.min(R.maxOrg, stats.org);
         if (d.org < maxOrg && orgMult > 0) {
-          const nextOrg = Math.min(maxOrg, roundTo(d.org + R.orgRecoveryPerDay * orgMult, 1));
+          const T = IA.sim.terrain;
+          const prov = S.provinces.find(p => p.id === d.provinceId);
+          const terrainMult = T && prov ? T.orgRecoveryMult(prov.terrain) : 1;
+          const lakeBonus = T ? T.lakeOrgBonus(S, d.provinceId) : 0;
+          const nextOrg = Math.min(maxOrg, roundTo(d.org + (R.orgRecoveryPerDay * terrainMult + lakeBonus) * orgMult, 1));
           if (nextOrg !== d.org) { d.org = nextOrg; changed = true; }
         }
         if (changed) {
@@ -525,7 +547,7 @@
 
   IA.sim.recruitment = Object.freeze({
     EQUIP_KEYS, battalionDef, supportDef, deriveStats, previewTemplate,
-    findTemplate, latestTemplate, templateStats,
+    findTemplate, latestTemplate, templateStats, primaryGroup, primaryGlyph,
     saveStatus, trainingStatus, upgradeStatus, divisionStatus,
     reachableProvinces, isReachable, resolveDeployProvince,
     manpowerMax, syncManpowerMax, settleDaily

@@ -490,14 +490,159 @@
     return list;
   }
 
-  function terrainOf(cell, noise) {
+  /* 距海跳数：用于气候湿度、沼泽分布与水系选址 */
+  function coastDistance(geo, landInfo) {
+    const dist = new Float64Array(geo.M).fill(Infinity);
+    const q = [];
+    for (let i = 0; i < geo.M; i++) {
+      if (!landInfo.land[i]) continue;
+      const edges = geo.edgeNeighbors[i] || [];
+      if (edges.some(e => e < 0 || !landInfo.land[e])) { dist[i] = 0; q.push(i); }
+    }
+    let qi = 0;
+    while (qi < q.length) {
+      const cur = q[qi++];
+      for (const nb of geo.neighborSets[cur]) {
+        if (nb < 0 || !landInfo.land[nb]) continue;
+        if (dist[nb] > dist[cur] + 1) { dist[nb] = dist[cur] + 1; q.push(nb); }
+      }    }
+    return dist;
+  }
+
+  function terrainOf(cell, noise, spec, coast) {
+    const W = spec.w, H = spec.h;
     const u = cell.cx, v = cell.cy;
-    const e = noise.fbm(u / 1000 + 3.7, v / 1000 + 1.9, 4);
+    const e = noise.fbm(u / 900 + 3.7, v / 900 + 1.9, 4);
+    const temp = clamp(1 - Math.abs(v / H - 0.46) * 1.95 + (noise.fbm(u / 700 + 9.1, v / 700 + 2.3, 2) - 0.5) * 0.24, 0, 1);
+    const wet = clamp(noise.fbm(u / 650 + 13.1, v / 650 + 7.3, 3) + (Number.isFinite(coast) ? 0.09 * (1 - Math.min(1, coast / 5)) : 0), 0, 1);
     const h = noise.hash(cell.col + 3, cell.row + 5);
-    if (e > 0.63) return h > 0.40 ? 'mountain' : 'hills';
-    if (e > 0.50) return h > 0.42 ? 'hills' : 'forest';
-    if (e > 0.36) return h > 0.34 ? 'forest' : 'plains';
-    return h > 0.88 ? 'forest' : 'plains';
+    if (e > 0.67) return 'mountain';
+    if (e > 0.60) return h > 0.52 ? 'hills' : (temp < 0.32 ? 'tundra' : wet > 0.55 ? 'forest' : 'hills');
+    if (temp < 0.26) return h > 0.72 ? 'mountain' : 'tundra';
+    if (temp < 0.36) return wet > 0.54 ? (h > 0.5 ? 'dense_forest' : 'forest') : (h > 0.58 ? 'hills' : 'tundra');
+    if (wet < 0.38 && temp > 0.52) return h > 0.74 ? 'hills' : 'desert';
+    if (wet < 0.44) return h > 0.5 ? 'grassland' : (temp > 0.62 ? 'desert' : 'grassland');
+    if (e < 0.42 && wet > 0.58 && temp > 0.34 && Number.isFinite(coast) && coast <= 2 && h < 0.3) return 'marsh';
+    if (wet > 0.56) return h > 0.36 ? 'dense_forest' : 'forest';
+    if (wet > 0.48) return h > 0.55 ? 'forest' : 'grassland';
+    return h > 0.55 ? 'grassland' : 'plains';
+  }
+
+  /* 地形配额兜底：标准及以上世界至少保留少量每一类地形，避免整张大洲缺少草原/沙漠/沼泽等 */
+  function ensureTerrainMix(provinces, coastD, spec) {
+    const order = ['plains', 'grassland', 'forest', 'dense_forest', 'hills', 'mountain', 'marsh', 'desert', 'tundra'];
+    const donors = {
+      plains: ['grassland'], grassland: ['plains', 'forest'], forest: ['dense_forest', 'grassland'], dense_forest: ['forest', 'grassland'],
+      hills: ['grassland', 'plains', 'forest'], mountain: ['hills'], marsh: ['grassland', 'plains', 'forest'],
+      desert: ['grassland', 'plains', 'forest'], tundra: ['grassland', 'plains', 'forest']
+    };
+    const minPer = provinces.length >= 100 ? 2 : 1;
+    const count = {};
+    for (const p of provinces) count[p.terrain] = (count[p.terrain] || 0) + 1;
+    for (const target of order) {
+      let guard = 0;
+      while ((count[target] || 0) < minPer && guard++ < provinces.length) {
+        const list = provinces.filter(p => !p.capital && donors[target].includes(p.terrain));
+        if (!list.length) break;
+        let pick = null;
+        if (target === 'marsh') pick = list.find(p => coastD[p._cell] <= 4) || null;
+        else if (target === 'desert') pick = list.find(p => coastD[p._cell] >= 3) || null;
+        else if (target === 'tundra') pick = list.find(p => p.cy < spec.h * 0.2 || p.cy > spec.h * 0.8) || null;
+        if (!pick) pick = list[0];
+        if (!pick) break;
+        count[pick.terrain]--; pick.terrain = target; count[target] = (count[target] || 0) + 1;
+      }
+    }
+  }
+
+  /* 省内水系：河流沿省界公共边，湖泊为低洼内陆省区中的淡水水面 */
+  function buildHydro(geo, landInfo, provinces, provByCell, spec, seed, coastDist) {
+    const rng = rngFor(seed + '|hydro|' + spec.size + '|' + spec.landform);
+    const elevNoise = makeNoise(seed + '|height|' + spec.size);
+    const elev = new Float64Array(geo.M);
+    for (let i = 0; i < geo.M; i++) {
+      if (!landInfo.land[i]) continue;
+      const c = geo.cells[i];
+      elev[i] = elevNoise.fbm(c.cx / 900 + 17.3, c.cy / 900 + 4.1, 4);
+    }
+    const sharedEdge = (ci, nb) => {
+      const c = geo.cells[ci], poly = c.poly;
+      for (let k = 0; k < poly.length; k++) {
+        if (geo.edgeNeighbors[ci][k] === nb) {
+          return [[Math.round(poly[k][0]), Math.round(poly[k][1])], [Math.round(poly[(k + 1) % poly.length][0]), Math.round(poly[(k + 1) % poly.length][1])]];
+        }
+      }
+      return null;
+    };
+    const riverKey = new Set();
+    const rivers = [];
+    const sources = [];
+    for (let i = 0; i < geo.M; i++) if (landInfo.land[i] && coastDist[i] >= 2) sources.push(i);
+    sources.sort((a, b) => elev[b] - elev[a] || a - b);
+    const targetRivers = Math.max(3, Math.min(14, Math.round(provinces.length / 22)));
+    for (const src of sources) {
+      if (rivers.length >= targetRivers) break;
+      if (sources.length > targetRivers && rng() > 0.72) continue;
+      let cur = src;
+      const visited = new Set([cur]);
+      for (let step = 0; step < 36 && rivers.length < targetRivers; step++) {
+        let next = -1, nextElev = Infinity;
+        for (const nb of geo.neighborSets[cur]) {
+          if (nb < 0 || !landInfo.land[nb] || visited.has(nb)) continue;
+          const e = elev[nb] + (rng() - 0.5) * 0.015;
+          if (e < nextElev) { nextElev = e; next = nb; }
+        }
+        // 若存在临海边，则河流在此入海
+        const edges = geo.edgeNeighbors[cur] || [];
+        const touchesSea = edges.some(e => e < 0 || !landInfo.land[e]);
+        if (touchesSea && step > 0 && rng() < 0.7) break;
+        if (next < 0) break;
+        // 河流只能沿下坡或平缓地面流动，避免翻越高山
+        if (elev[next] > elev[cur] + 0.06) break;
+        const pi = provByCell[cur], pn = provByCell[next];
+        if (pi >= 0 && pn >= 0 && pi !== pn) {
+          const a = provinces[pi].id, b = provinces[pn].id;
+          const key = a < b ? a + '|' + b : b + '|' + a;
+          if (!riverKey.has(key)) {
+            const pts = sharedEdge(cur, next);
+            if (pts) {
+              riverKey.add(key);
+              rivers.push({ id: 'r' + (rivers.length + 1), a, b, pts, width: 2.4 + Math.round(rng() * 2) * 0.4 });
+            }
+          }
+        }
+        visited.add(next);
+        cur = next;
+      }
+    }
+    // 湖泊：低洼、内陆、偏湿的非首都省区
+    const ordered = provinces.map((p, i) => i).filter(i => !provinces[i].capital);
+    const lakeScore = new Map();
+    for (const idx of ordered) {
+      const ci = provinces[idx]._cell;
+      lakeScore.set(idx, (1 - elev[ci]) + (coastDist[ci] >= 3 ? 0.12 : -0.2) + rng() * 0.05);
+    }
+    ordered.sort((ia, ib) => lakeScore.get(ib) - lakeScore.get(ia) || ia - ib);
+    const lakes = [];
+    const targetLakes = Math.max(2, Math.min(12, Math.round(provinces.length / 30)));
+    for (const idx of ordered) {
+      if (lakes.length >= targetLakes) break;
+      const p = provinces[idx];
+      const xs = p.poly.map(pt => pt[0]), ys = p.poly.map(pt => pt[1]);
+      const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+      const w = maxX - minX, h = maxY - minY;
+      if (w < 36 || h < 36) continue;
+      const rx = Math.min(w, h) * (0.15 + rng() * 0.06), ry = rx * (0.55 + rng() * 0.2);
+      const cx = p.cx + (rng() - 0.5) * w * 0.16, cy = p.cy - Math.min(20, h * 0.14);
+      const poly = [];
+      for (let k = 0; k < 12; k++) {
+        const ang = k / 12 * Math.PI * 2;
+        const wob = 0.82 + rng() * 0.32;
+        poly.push([Math.round(clamp(cx + Math.cos(ang) * rx * wob, minX + 4, maxX - 4)), Math.round(clamp(cy + Math.sin(ang) * ry * wob, minY + 4, maxY - 4))]);
+      }
+      lakes.push({ id: 'l' + (lakes.length + 1), provinceId: p.id, cx: Math.round(cx), cy: Math.round(cy), rx: Math.round(rx), ry: Math.round(ry), poly });
+    }
+    return { rivers, lakes };
   }
 
   /* ── 生成世界（预览态：势力均为 candidate，可再选一个开局） ─────── */
@@ -522,6 +667,7 @@
     const nameRng = rngFor(config.seed + '|names|' + config.size);
     const provNames = buildProvinceNames(selected.length, nameRng);
     const terrainNoise = makeNoise(config.seed + '|terrain|' + config.size);
+    const coastD = coastDistance(geo, landInfo);
     const utilRng = rngFor(config.seed + '|util|' + config.size + '|' + config.landform);
     const richness = config.resource === 'lean' ? 0.38 : config.resource === 'rich' ? 0.74 : 0.56;
     const resourceWeight = {
@@ -542,7 +688,18 @@
       const ci = selected[n], c = geo.cells[ci];
       const fi = ownerByCell[ci];
       const id = 'p' + (n + 1);
-      const terrain = terrainOf(c, terrainNoise);
+      let terrain = terrainOf(c, terrainNoise, spec, coastD[ci]);
+      // 气候带兜底：沿海低地出沼泽、内陆出现沙漠、高纬边缘出现冻土、丘陵中抬升少量山地
+      const hFlat = terrainNoise.hash(ci + 41, n + 7);
+      const hAux = terrainNoise.hash(ci + 97, n + 23);
+      const hPlain = terrainNoise.hash(ci + 53, n + 11);
+      if (['plains', 'grassland', 'forest'].includes(terrain)) {
+        if (coastD[ci] <= 2 && hFlat < 0.20) terrain = 'marsh';
+        else if (coastD[ci] >= 3 && hFlat > 0.84) terrain = 'desert';
+        else if ((c.cy < spec.h * 0.15 || c.cy > spec.h * 0.85) && hAux < 0.80) terrain = 'tundra';
+        else if (terrain === 'grassland' && hPlain < 0.26) terrain = 'plains';
+        else if (hAux > 0.95) terrain = 'hills';
+      } else if (terrain === 'hills' && hAux > 0.94) terrain = 'mountain';
       const hasRes = utilRng() < richness;
       const isCapital = capitalsByFaction[fi] === ci;
       const vFactor = terrain === 'mountain' ? 3.2 : terrain === 'hills' ? 2.8 : 1.8;
@@ -557,6 +714,7 @@
       };
       provinces[n] = p; provByCell[ci] = n; cellOfProv[n] = ci; provinceByCell.set(ci, p);
     }
+    ensureTerrainMix(provinces, coastD, spec);
 
     // 陆地邻接与海岸边
     const adjacency = {};
@@ -580,6 +738,9 @@
         coast.push({ p: [Math.round(poly[k][0]), Math.round(poly[k][1])], q: [Math.round(poly[(k + 1) % poly.length][0]), Math.round(poly[(k + 1) % poly.length][1])] });
       }
     }
+
+    // 省内水系（河流沿省界、湖泊在内陆低洼省区；不改变邻接与领土）
+    const hydro = buildHydro(geo, landInfo, provinces, provByCell, spec, config.seed, coastD);
 
     // 势力数据（按 owner 索引 0..F-1：按大陆顺序，每大陆内按首都 cell 索引）
     const nameRng2 = rngFor(config.seed + '|factions|' + config.size + '|' + F);
@@ -683,7 +844,7 @@
       capitalGapNote: null
     };
     const preview = {
-      meta, factions, provinces: cleanProvinces, adjacency, front: [], coast,
+      meta, factions, provinces: cleanProvinces, adjacency, front: [], coast, hydro,
       mapDecor: { arrow: null, battle: null, labelScale, labelPoints },
       supply: { routes: [], shortage: [], hubs: [] },
       armies: [], counters: [], panels: null,
@@ -755,8 +916,8 @@
       lines: samplePanels.lines.map(x => ({ ...x })),
       training: samplePanels.training.map(x => ({ ...x })),
       alerts: [
-        { level: 'warn', text: 'B10 开局：' + player.name + ' 已执掌 ' + owned.length + ' 个省区；在「集团军与计划」可向邻国宣战并执行进攻线，右键己方省区移动师；后勤面板查看补给', province: player.capital, army: armies[0] ? armies[0].id : null },
-        { level: 'warn', text: '提示：当前为 B10 生成世界（' + preview.meta.provinceCount + ' 省区 / ' + F + ' 势力' + (preview.meta.continentCount > 1 ? ' / ' + preview.meta.continentCount + ' 大陆' : '') + '）；B8 补给/B9 AI 与事件/胜负/B10 存档已接入，完整外交与和会待 C2 接入', province: armies[1] ? armies[1].hq : player.capital, army: armies[1] ? armies[1].id : null }
+        { level: 'warn', text: player.name + ' 已执掌 ' + owned.length + ' 个省区：先看右侧顾问卡，采纳科研与建造建议；点击地图上的立体兵牌即可直接指挥', province: player.capital, army: armies[0] ? armies[0].id : null },
+        { level: 'warn', text: '新手指引：选中部队后左键点击己方省区移动、点击红色相邻敌省进攻；开战前需在「集团军」面板宣战。地形与河湖效果见省区卡', province: armies[1] ? armies[1].hq : player.capital, army: armies[1] ? armies[1].id : null }
       ]
     } : null;
     const meta = Object.freeze({
@@ -771,6 +932,7 @@
     });
     const active = {
       meta, factions, provinces, adjacency, front: [], coast: preview.coast,
+      hydro: preview.hydro || { rivers: [], lakes: [] },
       mapDecor, supply: { routes, shortage, hubs },
       armies, counters, panels,
       playerIndex: 0
@@ -793,7 +955,7 @@
       provById.set(p.id, p);
       if (!Array.isArray(p.poly) || p.poly.length < 3) errors.push('province.poly:' + p.id);
       else for (const [x, y] of p.poly) if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > spec.w || y < 0 || y > spec.h) { errors.push('province.bounds:' + p.id); break; }
-      if (!['plains', 'forest', 'hills', 'mountain'].includes(p.terrain)) errors.push('province.terrain:' + p.id);
+      if (!['plains', 'grassland', 'forest', 'dense_forest', 'hills', 'mountain', 'marsh', 'desert', 'tundra'].includes(p.terrain)) errors.push('province.terrain:' + p.id);
       if (!Number.isInteger(p.owner) || p.owner < 0 || p.owner >= world.factions.length) errors.push('province.owner:' + p.id);
       if (p.controller !== p.owner) errors.push('province.controller:' + p.id);
       if (!Number.isInteger(p.vp) || p.vp < 1 || p.vp > 5) errors.push('province.vp:' + p.id);
@@ -821,6 +983,21 @@
         if (!provById.has(nb) || nb === id) { errors.push('adjacency.edge:' + id); continue; }
         const back = world.adjacency[nb];
         if (!Array.isArray(back) || !back.includes(id)) errors.push('adjacency.symmetric:' + id + '>' + nb);
+      }
+    }
+    // 水系校验（旧档/样例可缺省）
+    if (world.hydro != null) {
+      const h = world.hydro;
+      if (typeof h !== 'object' || !Array.isArray(h.rivers) || !Array.isArray(h.lakes)) errors.push('hydro.shape');
+      else {
+        for (const r of h.rivers) {
+          if (!r || typeof r.id !== 'string' || !provById.has(r.a) || !provById.has(r.b) || r.a === r.b || !Array.isArray(r.pts) || r.pts.length < 2
+            || !(world.adjacency[r.a] || []).includes(r.b)) errors.push('hydro.river:' + (r && r.id));
+        }
+        for (const l of h.lakes) {
+          if (!l || typeof l.id !== 'string' || !provById.has(l.provinceId) || !Array.isArray(l.poly) || l.poly.length < 3
+            || !l.poly.every(pt => Array.isArray(pt) && pt.length === 2 && Number.isFinite(pt[0]) && Number.isFinite(pt[1]))) errors.push('hydro.lake:' + (l && l.id));
+        }
       }
     }
     // 全图/势力连通性

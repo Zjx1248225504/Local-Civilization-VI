@@ -119,6 +119,12 @@ body.is-menu-open .map-canvas { pointer-events: none; }
 }
 .speed button:hover { color: #fff3dc; border-color: rgba(240, 227, 202, .58); }
 .speed button[aria-pressed="true"] { color: #fff2dd; background: var(--ia-signal); border-color: #e3614c; }
+.end-day-btn {
+  appearance: none; height: 26px; padding: 0 9px; margin-left: 2px; white-space: nowrap;
+  color: #fff0d8; background: #2a2118; border: 1px solid rgba(240, 227, 202, .42);
+  font: 700 10.5px/1 var(--ia-font-sans); cursor: pointer;
+}
+.end-day-btn:hover { background: var(--ia-signal); border-color: #e3614c; }
 .tb-res {
   flex: 1 1 auto; min-width: 0; display: flex; align-items: stretch; overflow: hidden;
 }

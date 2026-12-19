@@ -1,6 +1,6 @@
 // B9 automated audit: 3 original event chains (conditions/flags/once/pending/choose/auto),
 // daily AI decisions through the shared command layer (laws/research/construction/production/
-// recruitment/war/front/plan/attacks) with blocked reasons and difficulty config,
+// recruitment/war/direct attacks) with blocked reasons and difficulty config,
 // victory evaluation (capitulation/conquest/vp hegemony/deadline score), state validation,
 // determinism, and static wiring/offline checks.
 'use strict';
@@ -15,7 +15,7 @@ const html = read('index.html');
 
 const files = [
   'src/core/namespace.js', 'data/presets.js', 'data/names.js', 'data/rules.js', 'data/world-fixture.js',
-  'src/core/rng.js', 'src/sim/worldgen.js', 'src/sim/politics.js', 'src/sim/resources.js', 'src/sim/research.js',
+  'src/core/rng.js', 'src/sim/worldgen.js', 'src/sim/terrain.js', 'src/sim/politics.js', 'src/sim/resources.js', 'src/sim/research.js',
   'src/sim/construction.js', 'src/sim/production.js', 'src/sim/recruitment.js', 'src/sim/operations.js',
   'src/sim/combat.js', 'src/sim/supply.js', 'src/sim/events.js', 'src/sim/ai.js', 'src/sim/victory.js',
   'src/sim/state.js', 'src/sim/tick.js', 'src/sim/commands.js'
@@ -238,17 +238,18 @@ for (const c of S0.countries) assert.ok(Array.isArray(c.eventFlags) && c.eventFl
   assert.ok(S.log.some(l => l.type === 'diplomacy.war_declared'), 'war declaration logged');
   assert.ok(S.countries.filter(c => c.atWar).length >= 2, 'at least two countries at war');
   tickApi.tick(S, 48);
-  const milActions = S.ai.actions.filter(a => a.ok && ['army.setFront', 'army.setOffensiveLine', 'army.startPlan', 'division.attack'].includes(a.command));
-  assert.ok(milActions.length >= 1, 'AI issued military commands after war');
-  assert.ok(milActions.some(a => a.command === 'army.setFront'), 'AI set front');
+  const milActions = S.ai.actions.filter(a => a.ok && ['division.attack', 'division.move'].includes(a.command));
+  assert.ok(milActions.length >= 1, 'AI issued direct military commands after war');
+  assert.ok(milActions.some(a => a.command === 'division.attack') || milActions.some(a => a.command === 'division.move'), 'AI advances or attacks directly');
   assert.ok(S.stats.battlesStarted > 0 || milActions.some(a => a.command === 'division.attack'), 'AI attacks or battles occurred');
+  for (const c of S.countries) for (const a of c.armies) { assert.equal('front' in a, false); assert.equal('plan' in a, false); }
   assert.equal(stateApi.validate(S).ok, true, 'valid after AI war days');
 }
 
 // ── 6. Victory evaluation ──────────────────────────────────────
 {
   // helper to produce a finished state cleanly
-  const clearArmyPlan = S => { for (const c of S.countries) for (const a of c.armies) { a.front = null; a.plan = null; } return S; };
+  const clearArmyPlan = S => S; // 直接指挥版本不再有前线/计划字段
   // (a) player capitulation => defeat / capitulated
   {
     const S = clone(S0);
@@ -374,4 +375,4 @@ for (const c of S0.countries) assert.ok(Array.isArray(c.eventFlags) && c.eventFl
   }
 }
 
-console.log('PASS: B9 3 original event chains (conditions/flags/once/pending/choose/AI auto), daily AI via shared commands (laws/research/construction/production/recruitment/war/front/plan/attacks + blocked reasons + difficulty), victory routes (capitulated/conquest/vp_hegemony/deadline score), validation, determinism, offline checks');
+console.log('PASS: B9 3 original event chains (conditions/flags/once/pending/choose/AI auto), daily AI via shared commands (laws/research/construction/production/recruitment/war/direct attacks + blocked reasons + difficulty), victory routes (capitulated/conquest/vp_hegemony/deadline score), validation, determinism, offline checks');

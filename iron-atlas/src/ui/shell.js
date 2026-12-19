@@ -41,7 +41,7 @@
   const saveApi = IA.core.save || null;
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-  const TERRAIN = { plains: '平原', forest: '森林', hills: '丘陵', mountain: '山地' };
+  const TERRAIN = { plains: '平原', grassland: '草原', forest: '森林', dense_forest: '深林', hills: '丘陵', mountain: '山地', marsh: '沼泽', desert: '沙漠', tundra: '冻土' };
   const RESOURCE = { steel: '钢铁', fuel: '燃料', rubber: '橡胶', rare: '稀有金属', none: '—' };
   const KIND = { inf: '步兵', armor: '装甲', arty: '炮兵' };
   const SAMPLE_MODE_NOTE = {
@@ -470,8 +470,6 @@
   function syncMapCounters() {
     if (!isGen() || !state.sim || !Array.isArray(state.sim.provinces) || !recruitment) return;
     const S = state.sim;
-    const armies = fixture.armies || [];
-    const defaultArmy = armies[0] ? armies[0].id : null;
     const countryIndex = new Map(S.countries.map((c, i) => [c.id, i]));
     for (const p of S.provinces) {
       const fp = byProvince.get(p.id);
@@ -481,38 +479,68 @@
       if (oi != null) fp.owner = oi;
       fp.vp = p.vp; fp.fort = p.fort;
     }
-    const counters = [];
-    for (const p of S.provinces) {
-      S.countries.forEach((c, ci) => {
-        if (!Array.isArray(c.divisions)) return;
-        const divs = c.divisions.filter(d => d.provinceId === p.id);
-        if (!divs.length) return;
-        const groups = new Map();
-        for (const d of divs) {
-          const kind = primaryGlyph(c, d);
-          if (!groups.has(kind)) groups.set(kind, []);
-          groups.get(kind).push(d);
-        }
-        for (const [kind, list] of groups) {
-          let orgSum = 0, orgCount = 0, armyId = null;
-          for (const d of list) {
-            const st = recruitment.divisionStatus(c, d);
-            const maxOrg = st && st.maxOrg ? st.maxOrg : 100;
-            orgSum += Math.max(0, Math.min(1, (Number(d.org) || 0) / maxOrg));
-            orgCount++;
-            if (!armyId && d.armyId) armyId = d.armyId;
+    const tokens = [];
+    let serial = 0;
+    for (let ci = 0; ci < S.countries.length; ci++) {
+      const c = S.countries[ci];
+      if (!Array.isArray(c.divisions)) continue;
+      for (const d of c.divisions) {
+        const p = S.provinces.find(x => x.id === d.provinceId);
+        const fp = byProvince.get(d.provinceId);
+        if (!p || !fp) continue;
+        const st = recruitment.divisionStatus(c, d);
+        const maxOrg = st && st.maxOrg ? st.maxOrg : 100;
+        let x = fp.cx, y = fp.cy, action = 'idle', moving = false, battleOffset = 0;
+        const seg = operations && typeof operations.orderSegmentInfo === 'function' ? operations.orderSegmentInfo(S, c.id, d.id) : null;
+        if (seg) { x = seg.x; y = seg.y; action = 'march'; moving = true; }
+        const battle = Array.isArray(S.battles) ? S.battles.find(b => (b.defenderCountryId === c.id && d.provinceId === b.provinceId) || (b.attackerCountryId === c.id && d.order && d.order.type === 'attack' && d.order.targetProvinceId === b.provinceId)) : null;
+        if (battle) {
+          action = 'combat';
+          const bp = byProvince.get(battle.provinceId);
+          if (bp) {
+            if (b.defenderCountryId === c.id) { x = bp.cx + 13; y = bp.cy - 3; battleOffset = 1; }
+            else { x = bp.cx - 13; y = bp.cy + 3; battleOffset = -1; }
           }
-          const avgOrg = orgCount ? Math.max(0.05, Math.min(1, orgSum / orgCount)) : 0.5;
-          counters.push({
-            id: `sc-${p.id}-${c.id}-${kind}`, army: ci === 0 ? (armyId || defaultArmy || 'army-1') : '',
-            faction: ci, kind, count: list.length, province: p.id, org: Math.round(avgOrg * 100) / 100
-          });
+        } else if (!seg && d.order) {
+          action = d.order.type === 'move' ? 'march' : 'attack';
+          if (d.order.type === 'move') moving = true;
+        } else if (!seg && !d.order) {
+          action = (p.fort > 0 || d.org < maxOrg - 0.5) ? 'defend' : 'idle';
         }
+        const numId = parseInt(String(d.id).replace(/^\D+/, ''), 10) || 0;
+        tokens.push({
+          id: 'u:' + c.id + ':' + d.id, divisionId: d.id, countryId: c.id, faction: ci,
+          type: recruitment.primaryGlyph(c, d), provinceId: d.provinceId,
+          x, y, baseX: fp.cx, baseY: fp.cy, moving, battleOffset,
+          action, org: Math.max(0, Math.min(1, (Number(d.org) || 0) / maxOrg)),
+          color: ci === 0 ? '#5bdbea' : '#ffae53',
+          selected: ci === 0 && state.selectedDivision === d.id,
+          phase: (numId * 0.73 + ci * 1.9) % 6.283, serial: serial++
+        });
+      }
+    }
+    // 同一省区驻留部队错位排布，避免模型完全重叠
+    const groups = new Map();
+    for (const tok of tokens) {
+      if (tok.moving || tok.battleOffset) continue;
+      if (!groups.has(tok.provinceId)) groups.set(tok.provinceId, []);
+      groups.get(tok.provinceId).push(tok);
+    }
+    for (const list of groups.values()) {
+      const n = list.length;
+      list.forEach((tok, i) => {
+        const cols = Math.min(3, n);
+        const col = i % cols, row = Math.floor(i / cols);
+        tok.x = tok.baseX + (col - (cols - 1) / 2) * 20 + ((i * 3) % 5 - 2) * 1.4;
+        tok.y = tok.baseY + row * 15 - 6 + ((i * 7) % 3 - 1) * 1.2;
       });
     }
-    fixture.counters = counters;
+    fixture.unitTokens = tokens;
+    fixture.counters = [];
     if (map && state.prefs.reduced) { try { map.draw(); } catch (_) {} }
   }
+
+
   function updateOutlinerMeta() {
     const smalls = document.querySelectorAll('#outliner .out-title small');
     const armies = fixture.armies || [];
@@ -541,7 +569,7 @@
     if (note) {
       if (isGen()) {
         const k = fixture.meta.continentCount > 1 ? ` · ${fixture.meta.continentCount} 大陆` : '';
-        const tail = isPlayingSim() ? '时钟/政治/科研/建造/军工/征兵/作战计划/陆战/补给/事件/AI/胜负运行中' : 'B10 生成世界（待开局）';
+        const tail = isPlayingSim() ? '时钟/内政/军工/征兵/直接指挥/陆战/补给/事件/AI 运行中' : 'B10 生成世界（待开局）';
         note.textContent = `B10 生成世界 · ${fixture.meta.provinceCount} 省区 · ${fixture.factions.length} 势力${k} · ${tail}`;
       } else note.textContent = '样例夹具 · 16 省区 · 操作见「?」';
     }
@@ -563,7 +591,7 @@
       controlFills,
       battleProvinceIds: Array.isArray(S.battles) ? S.battles.map(b => b.provinceId) : [],
       supplyShortageIds: [], supplyIsolatedIds: [], supplySourceIds: [], supplyLinks: [],
-      frontProvinceIds: [], targetProvinceIds: [],
+      frontProvinceIds: [], targetProvinceIds: [], moveProvinceIds: [],
       pathProvinceIds: [], divisionProvinceId: null, attackTargetId: null
     };
     if (supply && S.supply && S.supply.provinces) {
@@ -581,17 +609,20 @@
       const psum = supply.countrySupply(S, S.playerId);
       if (psum) overlay.supplySourceIds = (psum.sources || []).slice();
     }
-    if (!me || !Array.isArray(me.armies)) { map.setOverlay(overlay); return; }
-    const army = me.armies.find(a => a.id === state.selectedArmy) || null;
-    if (army) {
-      overlay.frontProvinceIds = army.front ? army.front.provinceIds.slice() : [];
-      overlay.targetProvinceIds = army.plan ? army.plan.targetProvinceIds.slice() : [];
-    }
-    const div = state.selectedDivision ? me.divisions.find(d => d.id === state.selectedDivision) : null;
+    const div = state.selectedDivision && me ? me.divisions.find(d => d.id === state.selectedDivision) : null;
     if (div) {
       overlay.divisionProvinceId = div.provinceId;
       if (div.order && div.order.type === 'move') overlay.pathProvinceIds = [div.provinceId, ...div.order.path];
       else if (div.order && div.order.type === 'attack') overlay.attackTargetId = div.order.targetProvinceId;
+      const cur = S.provinces.find(p => p.id === div.provinceId);
+      if (cur) {
+        for (const nb of cur.adjacent || []) {
+          const p = S.provinces.find(x => x.id === nb);
+          if (!p) continue;
+          if (p.controller !== S.playerId && me.atWar) overlay.targetProvinceIds.push(nb);
+          else if (p.controller === S.playerId) overlay.moveProvinceIds.push(nb);
+        }
+      }
     }
     map.setOverlay(overlay);
   }
@@ -644,7 +675,7 @@
     } else {
       const rubberRes = $('hudRubberRes');
       if (rubberRes) {
-        if (gen) { rubberRes.classList.toggle('is-short', res.rubber < 90); rubberRes.title = '橡胶库存初始值（B5 军工/征兵消耗、B6 作战计划、B7 战斗装备损失已接入；B8 补给不额外消耗资源库存）'; }
+        if (gen) { rubberRes.classList.toggle('is-short', res.rubber < 90); rubberRes.title = '橡胶库存初始值（军工生产、征兵与战斗装备损失会消耗库存；补给不额外消耗资源库存）'; }
         else { rubberRes.classList.add('is-short'); rubberRes.title = '橡胶库存：低于 12 日需求'; }
       }
       smalls.forEach((el, i) => { el.textContent = gen ? '初始' : (SAMPLE_TICKS[i] || ''); });
@@ -662,6 +693,11 @@
       if (clock) clock.textContent = '06:00';
     }
     updateOutlinerMeta();
+    const endBtn = $('endDayBtn');
+    if (endBtn) endBtn.hidden = !(isGen() && state.sim && state.mode === 'playing');
+    const advisorToggle = $('advisorToggle');
+    if (advisorToggle) advisorToggle.hidden = !(isGen() && state.sim && state.mode === 'playing');
+    updateGuideCard();
   }
   function hidePreviewLayer() {
     const pv = $('worldPreview'); if (pv) pv.hidden = true;
@@ -801,7 +837,11 @@
       ? state.sim.battles.find(b => b.provinceId === p.id) : null;
     $('pcName').textContent = p.name;
     $('pcSub').textContent = `${f.name} 控制${occupied && ownerF ? `（占领自${ownerF.name}）` : ''} · ${p.capital ? '首都' : '省区'} · ${p.resource !== 'none' ? RESOURCE[p.resource] + '产地' : '无资源标记'}`;
-    $('pcTerrain').textContent = TERRAIN[p.terrain];
+    const T = IA.sim.terrain;
+    const hydro = isGen() && state.sim ? (T ? T.hydroOf(state.sim) : { rivers: [], lakes: [] }) : { rivers: [], lakes: [] };
+    const hasLake = isGen() && state.sim && T ? T.hasLake(state.sim, p.id) : false;
+    const riverNB = hydro.rivers.filter(r => r.a === p.id || r.b === p.id).length;
+    $('pcTerrain').textContent = (T ? T.label(p.terrain) : TERRAIN[p.terrain]) + (riverNB ? ` · 临河 ${riverNB} 段` : '') + (hasLake ? ' · 湖泊' : '');
     $('pcOwner').textContent = `${f.short}${occupied ? ' · 占领' : ''}`;
     $('pcVp').textContent = `${p.vp} / 5`;
     const supEntry = isGen() && state.sim && supply ? supply.entryFor(state.sim, p.id) : null;
@@ -813,8 +853,12 @@
     }
     const cText = c ? `${fixture.factions[c.faction].short} ${KIND[c.kind]} × ${c.count}（组织度 ${Math.round(c.org * 100)}%）` : '无驻军标记';
     const battleText = activeBattle ? ` · 交战中（已战 ${activeBattle.hours} 小时，攻方伤亡 ${activeBattle.attackerCasualties}、守方伤亡 ${activeBattle.defenderCasualties}）` : '';
+    const terrInfo = T ? `${T.label(p.terrain)}：${T.describe(p.terrain)}` : '';
+    const hydroInfo = [riverNB ? '省界有河流：跨河行军耗时 ×1.25，渡河进攻 −15%。' : '', hasLake ? '省内湖泊：驻军每日组织恢复 +1、补给需求 −10%。' : ''].filter(Boolean).join(' ');
+    const divCount = isGen() && state.sim ? (state.sim.countries.reduce((n, c) => n + (c.divisions || []).filter(d => d.provinceId === p.id).length, 0)) : null;
+    const forceText = divCount != null ? (divCount ? `驻有 ${divCount} 个师` : '当前无驻军') : cText;
     $('pcNote').textContent = isGen()
-      ? `${cText}${battleText}。B10 生成世界：兵牌同步现役师部署；右键己方省区移动，右键敌对省区进攻（需先向该国宣战；战斗每小时按宽度/地形/要塞/装甲与补给结算，无防守省区直接占领）；「集团军与计划」可宣战并管理前线/进攻线；后勤面板与补给层显示补给链路、短缺与断供。`
+      ? `${forceText}${battleText}。${terrInfo} ${hydroInfo} 选中己方部队后左键点击己方省区移动、点击相邻敌省进攻；「外交 / 集团军」可宣战与编组。`
       : `${cText}。阶段 A 样例夹具，战斗与命令结算尚未接入。`;
     card.hidden = false;
   }
@@ -900,8 +944,8 @@
       if (map) map.setState({ selected: state.selectedProvince, selectedArmy: id, selectedCounter: state.selectedCounter });
       updateProvinceCard(); updateCommandBar(); updateMapOverlay();
       if (!opts.silent) {
-        const info = operations.planInfo(state.sim, me, a);
-        announce(`已选择${a.name}，${info.divisionCount} 个师，战力 ${info.power}，计划${opsStatusLabel(info.status)}。`);
+        const cnt = me.divisions.filter(d => d.armyId === id).length;
+        announce(`已选择${a.name}，共 ${cnt} 个师。`);
       }
       return;
     }
@@ -928,14 +972,16 @@
     if (isGen() && state.sim && state.sim.countries[0] && operations) {
       const me = state.sim.countries[0];
       rootEl.innerHTML = (me.armies || []).map((a, i) => {
-        const info = operations.planInfo(state.sim, me, a);
+        const divs = me.divisions.filter(d => d.armyId === a.id);
+        const power = divs.reduce((sum, d) => sum + operations.divisionPower(me, d), 0);
         const active = state.selectedArmy === a.id;
+        const busy = divs.filter(d => d.order).length;
         return `<button type="button" class="army-card${active ? ' is-selected' : ''}" data-army="${a.id}" aria-pressed="${active}" title="选择 ${esc(a.name)}">
           <span class="army-code">A${i + 1}</span>
-          <span class="army-txt"><b>${esc(a.name)}</b><small>${info.divisionCount} 个师 · 战力 ${info.power} · ${esc(opsStatusLabel(info.status))}${info.plan ? ` ${info.readiness}/${info.maxReadiness}` : ''}</small></span>
-          <span class="army-state">${esc(opsStatusLabel(info.status))}</span>
+          <span class="army-txt"><b>${esc(a.name)}</b><small>${divs.length} 个师 · 战力 ${power.toFixed(1)}${busy ? ` · ${busy} 个行动中` : ''}</small></span>
+          <span class="army-state">${active ? '已选' : '编组'}</span>
         </button>`;
-      }).join('');
+      }).join('') || '<p class="out-empty">暂无集团军。</p>';
       renderDivisions();
       updateOutlinerMeta();
       return;
@@ -974,7 +1020,7 @@
       const army = me.armies.find(a => a.id === d.armyId);
       const active = state.selectedDivision === d.id;
       let orderText = '';
-      if (d.order) orderText = d.order.type === 'move' ? `移动→${provinceNameOf(d.order.targetProvinceId)}` : `进攻→${provinceNameOf(d.order.targetProvinceId)}${d.order.source === 'plan' ? '（计划）' : ''}`;
+      if (d.order) orderText = d.order.type === 'move' ? `移动→${provinceNameOf(d.order.targetProvinceId)}` : `进攻→${provinceNameOf(d.order.targetProvinceId)}`;
       const supTag = supplyTagHtml(state.sim, me, d);
       return `<button type="button" class="army-card division-card${active ? ' is-selected' : ''}" data-division="${d.id}" aria-pressed="${active}" title="选择 ${esc(d.name)}">
         <span class="army-code">${d.id.replace(/^d/, 'D')}</span>
@@ -1021,110 +1067,140 @@
     renderBattles();
     updateOutlinerMeta();
   }
+  function guideActive() {
+    return !!(isGen() && state.sim && state.mode === 'playing' && state.sim.guide && state.sim.guide.enabled && !state.guideCollapsed && IA.sim.advisor);
+  }
+  function updateGuideCard() {
+    const card = $('guideCard');
+    if (!card) return;
+    if (!guideActive()) { card.hidden = true; return; }
+    const S = state.sim, me = S.countries[0];
+    const adv = IA.sim.advisor;
+    const steps = adv.guideSteps(S, me);
+    adv.sync(S);
+    const cur = steps.find(s => !s.done) || null;
+    const recs = adv.recommend(S, me.id, 3);
+    state.guideRecs = recs;
+    card.hidden = false;
+    $('guideTitle').textContent = cur ? cur.title : '自由指挥中';
+    $('guideText').textContent = cur ? cur.text : '基础操作已经掌握。继续用左侧面板发展国家，或在地图上直接指挥部队；顾问仍会列出当前可做的关键动作。';
+    $('guideActions').innerHTML = recs.length ? recs.map((r, i) =>
+      `<button type="button" class="guide-act" data-guide-rec="${i}" title="${esc(r.effect || r.reason)}"><b>${esc(r.title)}</b><small>${esc(r.reason)}</small><span class="guide-go">${esc(r.button || '执行')} →</span></button>`
+    ).join('') : '<p class="p-lead" style="margin:0;color:#9f927d">当前没有必须立刻处理的政务。可以选中部队推进战线，或点击“结束今日”。</p>';
+    const shortNames = { govern: '国策', army: '军工', command: '指挥', day: '推进', war: '宣战' };
+    $('guideProgress').innerHTML = steps.map(s =>
+      `<span class="guide-step${s.done ? ' is-done' : ''}${cur && s.id === cur.id ? ' is-cur' : ''}" title="${esc(s.title)}"><i></i>${esc(shortNames[s.id] || s.title.slice(0, 4))}</span>`
+    ).join('');
+    const brief = $('guideBrief');
+    if (brief) {
+      if (state.lastBrief) {
+        brief.hidden = false;
+        brief.innerHTML = `<b>${esc(state.lastBrief.title)}</b>${state.lastBrief.lines.map(l => '· ' + esc(l)).join('<br>')}`;
+      } else brief.hidden = true;
+    }
+  }
+  function runGuideRec(index) {
+    if (!guideActive() || !commands) return;
+    const rec = (state.guideRecs || [])[index];
+    if (!rec || !rec.command) return;
+    const res = commands.dispatch(state.sim, rec.command);
+    if (!res.ok) {
+      const reason = (res.params && res.params.reason) || res.code;
+      toast('无法执行：' + reason, 3400); announce('无法执行：' + reason + '。');
+      return;
+    }
+    if (rec.id === 'training') IA.sim.advisor.markDone(state.sim, 'training');
+    syncHud();
+    if (state.panel && ['research', 'production', 'recruitment', 'politics'].includes(state.panel)) refreshOpenDrawerBody(true);
+    const msg = '已执行：' + rec.title + '。' + (rec.effect || '');
+    toast(msg, 3800); announce(msg);
+  }
+  function endDay() {
+    if (!(isGen() && state.sim && state.mode === 'playing' && simTick && commands)) return;
+    const S = state.sim;
+    if (S.status !== 'playing') return;
+    if (state.dialog || state.eventOpen) { toast('请先处理当前弹窗。', 2200); return; }
+    if (S.speed > 0) {
+      const r = commands.dispatch(S, { type: 'time.setSpeed', speed: 0 });
+      if (r.ok) { state.speed = 0; stopTicker(); updateSpeedButtons(); }
+    }
+    const startDay = politics.dayNumber(S.clock);
+    const allEvents = [];
+    let stoppedEarly = null;
+    let guard = 0;
+    while (S.status === 'playing' && guard < 25) {
+      guard++;
+      const evs = simTick.tick(S, 1);
+      for (const e of evs) allEvents.push(e);
+      if (evs.some(e => e.type === 'battle.started')) { stoppedEarly = '新的战斗爆发'; break; }
+      if (evs.some(e => e.type === 'diplomacy.war_declared')) { stoppedEarly = '出现新的宣战'; break; }
+      if (S.clock % 24 === 0) break;
+    }
+    IA.sim.advisor.markDone(S, 'day');
+    if (Array.isArray(S.battles) && S.battles.some(b => b.attackerCountryId === S.playerId)) IA.sim.advisor.markDone(S, 'order');
+    // 今日简报
+    const lines = [];
+    const pid = S.playerId;
+    const researchDone = allEvents.filter(e => e.type === 'research.completed' && e.countryId === pid);
+    const buildDone = allEvents.filter(e => e.type === 'construction.completed' && e.countryId === pid);
+    const trainDone = allEvents.filter(e => e.type === 'training.completed' && e.countryId === pid);
+    const battles = allEvents.filter(e => e.type === 'battle.started' || e.type === 'battle.ended');
+    const caps = allEvents.filter(e => e.type === 'province.captured');
+    const evs = allEvents.filter(e => e.type === 'event.triggered' && e.countryId === pid && !e.auto);
+    if (researchDone.length) lines.push('研究完成：' + researchDone.map(e => e.name).join('、'));
+    if (buildDone.length) lines.push('建造完成：' + buildDone.map(e => e.label || e.building).join('、'));
+    if (trainDone.length) lines.push('训练完成：' + trainDone.map(e => `${e.templateName} ×${e.count}`).join('、'));
+    if (battles.length) lines.push(battles.slice(0, 3).map(e => e.type === 'battle.started' ? `战斗爆发：${e.provinceName}` : `战斗结束：${e.provinceName}（${e.outcome === 'attacker_won' ? '攻方胜' : e.outcome === 'defender_holds' ? '守方守住' : '僵持'}）`).join('；'));
+    if (caps.length) lines.push('占领：' + caps.slice(0, 3).map(e => e.provinceName || e.provinceId).join('、'));
+    if (evs.length) lines.push('待处理事件：' + evs.map(e => e.title).join('、'));
+    if (!lines.length) lines.push('本日无重大变化；资源、科研与军工已按日自动结算。');
+    if (stoppedEarly) lines.unshift('提前停下：' + stoppedEarly + '。当前时间 ' + politics.dateLabel(S.clock) + ' ' + politics.timeLabel(S.clock) + '。');
+    state.lastBrief = { title: '第 ' + startDay + ' 日简报', lines };
+    state.guideCollapsed = false;
+    onSimEvents(allEvents);
+    syncHud();
+    if (S.status === 'playing') {
+      const msg = state.lastBrief.title + '：' + lines.join('；');
+      toast(msg, 6200); announce(msg + '。');
+    }
+  }
+
   function updateCommandBar() {
-    const bar = $('commandBar');
+    const bar = $('unitBar');
+    if (!bar) return;
     if (isGen() && state.sim && state.mode === 'playing' && operations) {
       const me = playerCountry();
-      const opsOpen = $('opsOpen');
-      if (!me || !Array.isArray(me.armies) || !me.armies.length) { bar.hidden = true; return; }
-      let army = me.armies.find(a => a.id === state.selectedArmy);
-      if (!army) { army = me.armies[0]; state.selectedArmy = army.id; }
-      const info = operations.planInfo(state.sim, me, army);
-      const idx = me.armies.indexOf(army) + 1;
+      const d = state.selectedDivision && me ? me.divisions.find(x => x.id === state.selectedDivision) : null;
+      if (!d) { bar.hidden = true; return; }
       bar.hidden = false;
-      if (opsOpen) opsOpen.hidden = false;
-      $('cmdBadge').textContent = 'A' + idx;
-      $('cmdArmy').textContent = army.name;
-      const selDiv = state.selectedDivision ? me.divisions.find(d => d.id === state.selectedDivision) : null;
-      const enemy = info.enemyCountryId ? state.sim.countries.find(c => c.id === info.enemyCountryId) : null;
-      const frontText = info.front ? `前线对${enemy ? enemy.name : info.enemyCountryId}（${info.frontProvinceIds.length} 省）` : '未设前线';
-      const targetText = info.targets.length ? `进攻线 ${info.targets.length} 目标` : '未设进攻线';
-      const divText = selDiv ? ` · 选中 ${selDiv.name}@${provinceNameOf(selDiv.provinceId)}${selDiv.order ? (selDiv.order.type === 'move' ? ' 移动中' : ' 待进攻') : ''}` : '';
-      $('cmdDesc').textContent = `${info.divisionCount} 个师 · 战力 ${info.power} · ${frontText} · ${targetText}${divText}`;
-      const statusText = info.status === 'none' ? '未设计划'
-        : info.status === 'preparing' ? `准备中 ${info.readiness}/${info.threshold}（上限 ${info.maxReadiness}）`
-        : info.status === 'executing' ? `执行中 ${info.readiness}/${info.threshold}${info.blockedReason ? ' · 受阻' : ''}`
-        : `已暂停 ${info.readiness}/${info.threshold}`;
-      $('cmdStatus').textContent = `计划：${statusText}${info.blockedReason ? ` · ${info.blockedReason}` : ''}`;
-      const pct = info.plan ? Math.min(100, Math.round(info.readiness / Math.max(1, info.maxReadiness) * 100)) : 0;
-      $('cmdMeter').style.width = pct + '%';
-      $('cmdPercent').textContent = info.plan ? `${info.readiness}/${info.maxReadiness}` : '—';
-      bar.classList.toggle('is-executing', info.status === 'executing');
-      bar.classList.toggle('is-paused', info.status === 'paused');
-      $('planPrimary').textContent = info.status === 'executing' ? '暂停计划' : info.status === 'paused' ? '恢复执行' : '开始执行';
-      const cancelBtn = $('planCancel'); if (cancelBtn) cancelBtn.disabled = !info.plan;
-      updateMapOverlay();
+      $('cmdBadge').textContent = 'D' + String(d.id).replace(/^d/, '');
+      $('cmdArmy').textContent = d.name + ' · ' + provinceNameOf(d.provinceId);
+      const st = recruitment.divisionStatus(me, d);
+      let order = '待命（驻守当前省区）';
+      if (d.order) order = d.order.type === 'move' ? '正在移动→' + provinceNameOf(d.order.targetProvinceId) : '正在进攻→' + provinceNameOf(d.order.targetProvinceId);
+      $('cmdDesc').textContent = '满编 ' + (st ? st.strength : 0) + '% · 组织 ' + d.org + '/' + (st ? st.maxOrg : 0) + ' · ' + order;
+      $('cmdStatus').textContent = d.order ? '左键点击己方省区可改道移动；点击红色相邻敌省可改为进攻' : '左键点击己方省区移动；宣战后点击红色相邻敌省进攻';
+      const hold = $('unitHold'); if (hold) hold.disabled = !d.order;
       return;
     }
-    const opsOpen = $('opsOpen'); if (opsOpen) opsOpen.hidden = true;
-    const a = fixture.armies.find(x => x.id === state.selectedArmy);
-    if (!a) { bar.hidden = true; return; }
-    bar.hidden = false;
-    const p = state.plans[a.id];
-    const idx = fixture.armies.indexOf(a) + 1;
-    $('cmdBadge').textContent = 'A' + idx;
-    $('cmdArmy').textContent = a.name;
-    const cmdCount = armyDivisionCount(a);
-    $('cmdDesc').textContent = `${a.desc} · ${a.front} → ${a.target}`;
-    $('cmdStatus').textContent = `计划：${planLabel(p.status)}`;
-    $('cmdMeter').style.width = p.readiness + '%';
-    $('cmdPercent').textContent = p.readiness + '%';
-    bar.classList.toggle('is-executing', p.status === 'executing');
-    bar.classList.toggle('is-paused', p.status === 'paused');
-    $('planPrimary').textContent = p.status === 'executing' ? '暂停计划' : p.status === 'paused' ? '恢复执行' : '开始执行';
-    const cancelBtn2 = $('planCancel'); if (cancelBtn2) cancelBtn2.disabled = false;
+    bar.hidden = true;
   }
-  function planAction(kind) {
-    const id = state.selectedArmy; if (!id) return;
-    if (isGen() && state.sim && state.mode === 'playing' && operations) {
-      const me = playerCountry(); if (!me) return;
-      const army = me.armies.find(a => a.id === id); if (!army) return;
-      let res, msg;
-      if (kind === 'primary') {
-        const info = operations.planInfo(state.sim, me, army);
-        if (info.status === 'none') { toast('尚无进攻计划：请先在「集团军与计划」中设定前线与进攻线。', 3400); return; }
-        if (info.status === 'executing') {
-          res = commands.dispatch(state.sim, { type: 'army.pausePlan', countryId: me.id, armyId: id });
-          if (!res.ok) { const reason = (res.params && res.params.reason) || res.code; toast(`无法暂停计划：${reason}`, 3000); announce(`无法暂停计划：${reason}。`); return; }
-          msg = `已暂停「${army.name}」的进攻计划：准备度保持 ${info.readiness}%，计划下达的移动/攻击命令已撤回。`;
-        } else {
-          res = commands.dispatch(state.sim, { type: 'army.startPlan', countryId: me.id, armyId: id });
-          if (!res.ok) { const reason = (res.params && res.params.reason) || res.code; toast(`无法执行计划：${reason}`, 3400); announce(`无法执行计划：${reason}。`); return; }
-          const ev = res.events[0];
-          msg = ev.resumed ? `已恢复执行「${army.name}」计划：准备度 ${ev.readiness}/${ev.threshold}。`
-            : `「${army.name}」计划进入执行态：准备度 ${ev.readiness}/${ev.threshold}${me.atWar ? '' : '（未宣战：先在「集团军与计划」向邻国宣战，越境进攻暂被拒绝，受阻原因显示在底栏）'}。`;
-        }
-      } else {
-        const info = operations.planInfo(state.sim, me, army);
-        if (info.status === 'none') { toast('当前没有可取消的进攻计划。', 2600); return; }
-        res = commands.dispatch(state.sim, { type: 'army.cancelPlan', countryId: me.id, armyId: id });
-        if (!res.ok) { const reason = (res.params && res.params.reason) || res.code; toast(`无法取消计划：${reason}`, 3000); announce(`无法取消计划：${reason}。`); return; }
-        msg = `已取消「${army.name}」的进攻线计划，计划下达的命令已撤回。`;
-      }
-      syncHud(); renderArmies(); renderDivisions(); updateCommandBar();
-      if (state.panel === 'ops' && !state.dialog) refreshOpenDrawerBody(true);
-      toast(msg, 3800); announce(msg + '。');
-      return;
-    }
-    const a = fixture.armies.find(x => x.id === id), p = state.plans[id]; if (!a || !p) return;
-    const scope = '原型演示：';
-    if (kind === 'primary') {
-      if (p.status === 'preparing') {
-        p.status = 'executing';
-        toast(scope + '进攻计划进入执行态。样例战区仅演示界面状态。', 3000);
-      } else if (p.status === 'executing') {
-        p.status = 'paused';
-        toast(scope + '计划已暂停。', 2800);
-      } else {
-        p.status = 'executing';
-        toast(scope + '恢复执行（仅原型界面状态）。', 2200);
-      }
-    } else {
-      p.status = 'preparing';
-      toast(scope + '计划已取消，回到准备态。', 2800);
-    }
-    renderArmies(); updateCommandBar();
-    announce(`${a.name}：计划${planLabel(p.status)}。`);
+  function unitHoldSelected() {
+    if (!(isGen() && state.sim && state.mode === 'playing' && commands)) return;
+    const me = playerCountry();
+    const d = state.selectedDivision && me ? me.divisions.find(x => x.id === state.selectedDivision) : null;
+    if (!d) { toast('请先选中一支部队。', 2200); return; }
+    const res = commands.dispatch(state.sim, { type: 'division.hold', countryId: me.id, divisionId: d.id });
+    if (!res.ok) { const reason = (res.params && res.params.reason) || res.code; toast('无法驻守：' + reason, 2800); return; }
+    syncHud(); renderArmies(); renderDivisions(); updateCommandBar(); updateMapOverlay();
+    const msg = res.events.length ? d.name + ' 已停止当前命令，在 ' + provinceNameOf(d.provinceId) + ' 驻守。' : d.name + ' 已在驻守。';
+    toast(msg, 2400); announce(msg);
+  }
+  function unitDeselect() {
+    state.selectedDivision = null;
+    if (map) map.setState({ selectedCounter: null, selectedDivision: null });
+    renderDivisions(); updateCommandBar(); updateMapOverlay();
+    announce('已取消选中部队。');
   }
 
   /* ── B2 政治与法案面板 ─────────────────────────────────────── */
@@ -1692,7 +1768,7 @@
       <p class="p-lock">阶段 B5 已接入：模板编辑/保存新版本、人力池与征兵法案联动、训练队列与装备配发、陆地连通部署、现役师补员与组织度恢复、模板升级；师移动、战斗损耗与补给限制在 B6–B8 接入。</p>`;
   }
 
-  /* ── B6 集团军与作战计划面板 ─────────────────────────────── */
+  /* ── 集团军与直接指挥面板 ───────────────────────────────── */
   function renderOperationsPanel() {
     if (!state.sim || !operations) return '';
     const S = state.sim, me = S.countries[0];
@@ -1703,32 +1779,18 @@
       state.selectedDivision = first ? first.id : null;
     }
     const army = me.armies.find(a => a.id === state.selectedArmy);
-    const info = operations.planInfo(S, me, army);
     if (state.opsEditArmy !== army.id) {
       state.opsEditArmy = army.id;
       state.opsRenameName = army.name;
-      state.opsTargets = info.targets.slice();
     }
-    const byNum = (a, b) => a.id.localeCompare(b.id, 'en', { numeric: true });
     const neighbors = operations.neighboringCountries(S, me.id);
-    const front = army.front;
-    let candidates = [];
-    if (front) {
-      const frontSet = new Set(front.provinceIds);
-      candidates = S.provinces.filter(p => p.controller === front.enemyCountryId && (p.adjacent || []).some(nb => frontSet.has(nb))).sort(byNum);
-      const candSet = new Set(candidates.map(p => p.id));
-      state.opsTargets = state.opsTargets.filter(id => candSet.has(id));
-    } else state.opsTargets = [];
-    const enemyCountry = front ? S.countries.find(c => c.id === front.enemyCountryId) : null;
     const armyCards = me.armies.map((a, i) => {
-      const ai = operations.planInfo(S, me, a);
+      const divs = me.divisions.filter(d => d.armyId === a.id);
+      const power = divs.reduce((sum, d) => sum + operations.divisionPower(me, d), 0);
       const sel = a.id === army.id;
-      const enemy = a.front ? (S.countries.find(c => c.id === a.front.enemyCountryId) || {}).name || a.front.enemyCountryId : null;
-      const planTag = ai.plan ? `<span class="p-tag ${ai.status === 'executing' ? 'is-cyan' : ai.status === 'paused' ? 'is-amber' : 'is-ink'}">${esc(opsStatusLabel(ai.status))} ${ai.readiness}/${ai.maxReadiness}</span>` : '<span class="p-tag">未设计划</span>';
-      const supTag = ai.supplyRatio < 0.999 ? `<span class="p-tag ${ai.supplyRatio < (rules.supply ? rules.supply.planBlockRatio : 0.3) ? 'is-red' : 'is-amber'}">补给 ${Math.round(ai.supplyRatio * 100)}%</span>` : '';
       return `<button type="button" class="ops-army-row${sel ? ' is-selected' : ''}" data-action="ops-select-army" data-army="${esc(a.id)}" data-focus-key="ops-select:${esc(a.id)}" aria-pressed="${sel}" title="选择 ${esc(a.name)}">
         <span class="ops-army-code">A${i + 1}</span>
-        <span class="ops-army-txt"><b>${esc(a.name)} ${a.front ? `<span class="p-tag is-amber">前线对${esc(enemy)}</span>` : '<span class="p-tag">未设前线</span>'} ${planTag} ${supTag}</b><small>${ai.divisionCount} 个师 · 战力 ${ai.power}</small></span>
+        <span class="ops-army-txt"><b>${esc(a.name)}</b><small>${divs.length} 个师 · 战力 ${power.toFixed(1)}</small></span>
       </button>`;
     }).join('');
     const divRows = me.divisions.map(d => {
@@ -1736,25 +1798,19 @@
       const a = me.armies.find(x => x.id === d.armyId);
       const inArmy = d.armyId === army.id;
       const supTag = supplyTagHtml(S, me, d);
-      return `<div class="ops-div-row" data-ops-division="${esc(d.id)}"><div><b>${esc(d.name)}${a ? '' : ' <span class="p-tag">待编</span>'} ${supTag}</b><small>${esc(provinceNameOf(d.provinceId))} · 满编 ${st ? st.strength : 0}% · 组织 ${d.org}/${st ? st.maxOrg : 0} · ${a ? esc(a.name) : '待编'}${d.order ? ` · ${d.order.type === 'move' ? '移动中' : '待进攻'}` : ''}</small></div>
-        <button class="p-btn ${inArmy ? '' : 'p-btn-red'} law-btn" type="button" data-action="${inArmy ? 'ops-unassign-division' : 'ops-assign-division'}" data-division="${esc(d.id)}" data-focus-key="ops-div:${esc(d.id)}" title="${inArmy ? '从本集团军调出（待编）' : `编入${esc(army.name)}`}">${inArmy ? '调出' : '编入本军'}</button></div>`;
+      const orderText = d.order ? (d.order.type === 'move' ? '移动中' : '进攻中') : '驻守';
+      return `<div class="ops-div-row" data-ops-division="${esc(d.id)}"><div><b><button type="button" class="link-btn" data-action="ops-select-division" data-division="${esc(d.id)}">${esc(d.name)}</button>${a ? '' : ' <span class="p-tag">待编</span>'} ${supTag}</b><small>${esc(provinceNameOf(d.provinceId))} · 满编 ${st ? st.strength : 0}% · 组织 ${d.org}/${st ? st.maxOrg : 0} · ${a ? esc(a.name) : '待编'} · ${orderText}</small></div>
+        <button class="p-btn ${inArmy ? '' : 'p-btn-red'} law-btn" type="button" data-action="${inArmy ? 'ops-unassign-division' : 'ops-assign-division'}" data-division="${esc(d.id)}" data-focus-key="ops-div:${esc(d.id)}" title="${inArmy ? '从本集团军调出（待编）' : '编入' + esc(army.name)}">${inArmy ? '调出' : '编入本军'}</button></div>`;
     }).join('') || '<p class="p-lead" style="margin:0">暂无现役师。</p>';
-    const neighborRows = neighbors.length ? neighbors.map(nb => {
-      const isCur = !!front && front.enemyCountryId === nb.countryId;
-      const nc = S.countries.find(c => c.id === nb.countryId);
-      const warTag = nc && nc.capitulated ? '<span class="p-tag">已投降</span>' : me.atWar && nc && nc.atWar ? '<span class="p-tag is-red">交战中</span>' : '';
-      return `<div class="ops-row"><div><b>${esc(nb.name)} <span class="p-tag">${nb.provinceIds.length} 个边界省区</span> ${warTag}</b><small>己方边界：${esc(nb.provinceIds.map(provinceNameOf).join('、'))}</small></div>
-        <button class="p-btn ${isCur ? '' : 'p-btn-red'} law-btn" type="button" data-action="ops-set-front" data-enemy="${esc(nb.countryId)}" data-focus-key="ops-front:${esc(nb.countryId)}" title="${isCur ? '已设为本军前线' : `沿${esc(nb.name)}边界设防并自动铺开师`}">${isCur ? '已设前线' : '设为前线'}</button></div>`;
-    }).join('') : '<p class="p-lead" style="margin:0">当前没有与任何国家接壤的己方控制省区。</p>';
     const warRows = neighbors.length ? neighbors.map(nb => {
       const nc = S.countries.find(c => c.id === nb.countryId);
       const cap = !!(nc && nc.capitulated);
       const atWar = !!(me.atWar && nc && nc.atWar && !cap);
       const statusTag = cap ? '<span class="p-tag">已投降</span>' : atWar ? '<span class="p-tag is-red">交战中</span>' : '<span class="p-tag">未宣战</span>';
       const btn = (!cap && !atWar)
-        ? `<button class="p-btn p-btn-red law-btn" type="button" data-action="ops-declare-war" data-enemy="${esc(nb.countryId)}" data-focus-key="ops-war:${esc(nb.countryId)}" title="向${esc(nb.name)}宣战（B7 最小宣战入口；完整外交在 B9/C2）">宣战</button>`
+        ? `<button class="p-btn p-btn-red law-btn" type="button" data-action="ops-declare-war" data-enemy="${esc(nb.countryId)}" data-focus-key="ops-war:${esc(nb.countryId)}" title="向${esc(nb.name)}宣战">宣战</button>`
         : `<span class="p-tag ${atWar ? 'is-red' : ''}">${cap ? '已投降' : '交战中'}</span>`;
-      return `<div class="ops-row"><div><b>${esc(nb.name)} ${statusTag}</b><small>${cap ? '该国已投降，无法宣战' : atWar ? '可对邻国控制省区右键进攻或执行进攻线' : '宣战后才能越境进攻与占领（右键敌省或执行进攻线）'}</small></div>${btn}</div>`;
+      return `<div class="ops-row"><div><b>${esc(nb.name)} ${statusTag}</b><small>${cap ? '该国已投降' : atWar ? '选中部队后，左键点击相邻红色敌省即可进攻' : '宣战后才能越境进攻与占领'}</small></div>${btn}</div>`;
     }).join('') : '<p class="p-lead" style="margin:0">当前没有接壤国家可宣战。</p>';
     const vpInfo = combat ? combat.vpStats(S, me.id) : null;
     const myBattles = (S.battles || []).filter(b => b.attackerCountryId === me.id || b.defenderCountryId === me.id);
@@ -1765,47 +1821,22 @@
       const binfo = combat ? combat.battleInfo(S, b) : null;
       const actA = binfo ? binfo.attackerActive.length : 0;
       const actD = binfo ? binfo.defenderActive.length : 0;
-      return `<div class="battle-row" data-battle-province="${esc(b.provinceId)}"><div><b>${esc(prov ? prov.name : b.provinceId)} <span class="p-tag">${esc(TERRAIN[prov ? prov.terrain : 'plains'] || '')} · 宽 ${b.width}</span></b><small>${esc(atk ? atk.name : b.attackerCountryId)} 参战 ${actA}/${(b.attackerDivisions || []).length} 师 vs ${esc(def ? def.name : b.defenderCountryId)} 参战 ${actD}/${(b.defenderDivisions || []).length} 师 · 已战 ${b.hours} 小时 · 伤亡 ${b.attackerCasualties}/${b.defenderCasualties} · 装备损失 ${b.attackerEquipmentLost}/${b.defenderEquipmentLost}</small></div><button class="p-btn law-btn" type="button" data-action="ops-focus-battle" data-province="${esc(b.provinceId)}" data-focus-key="ops-battle:${esc(b.provinceId)}" title="在地图上选中该省区">定位</button></div>`;
-    }).join('') : '<p class="p-lead" style="margin:0">当前没有进行中的战斗；宣战后右键邻接敌省即可发起进攻（无防守省区将直接占领）。</p>';
-    const candidateRows = front
-      ? (candidates.length ? `<div class="ops-target-grid">${candidates.map(p => {
-        const on = state.opsTargets.includes(p.id);
-        return `<button type="button" class="ops-target${on ? ' is-on' : ''}" data-action="ops-toggle-target" data-province="${esc(p.id)}" data-focus-key="ops-target:${esc(p.id)}" aria-pressed="${on}" title="切换进攻线目标：${esc(p.name)}"><b>${esc(p.name)}</b><small>${esc(TERRAIN[p.terrain] || p.terrain)} · 邻接前线</small></button>`;
-      }).join('')}</div>` : '<p class="p-lead" style="margin:0">前线目标国没有与前线省区相邻的省区。</p>')
-      : '<p class="p-lead" style="margin:0">请先设定前线，再选择进攻线目标。</p>';
-    const lineStatus = front ? operations.offensiveStatus(S, me.id, army.id, state.opsTargets) : { available: false, reason: '请先设定前线' };
-    const lineTitle = lineStatus.available ? lineStatus.reason : `不可设定：${lineStatus.reason}`;
-    const lineBtn = lineStatus.available
-      ? `<button class="p-btn p-btn-red law-btn" type="button" data-action="ops-set-line" data-focus-key="ops-set-line" title="${esc(lineTitle)}">设定进攻线（${state.opsTargets.length} 目标）</button>`
-      : `<button class="p-btn law-btn" type="button" disabled data-focus-key="ops-set-line" title="${esc(lineTitle)}">设定进攻线 · 不可用</button>`;
-    const pct = info.plan ? Math.min(100, Math.round(info.readiness / Math.max(1, info.maxReadiness) * 100)) : 0;
-    const statusText = info.status === 'none' ? '未设计划'
-      : info.status === 'preparing' ? `准备中 ${info.readiness}/${info.threshold}（上限 ${info.maxReadiness}）`
-      : info.status === 'executing' ? `执行中 ${info.readiness}/${info.threshold}${info.blockedReason ? ' · 受阻' : ''}`
-      : `已暂停 ${info.readiness}/${info.threshold}`;
-    let planBtns;
-    if (info.status === 'executing') {
-      planBtns = `<button class="p-btn law-btn" type="button" data-action="ops-pause-plan" data-focus-key="ops-pause-plan" title="暂停计划并撤回计划命令">暂停计划</button><button class="p-btn p-btn-ghost law-btn" type="button" data-action="ops-cancel-plan" data-focus-key="ops-cancel-plan" title="取消计划并撤回计划命令">取消计划</button>`;
-    } else {
-      const startDisabled = !info.canStart;
-      const label = info.status === 'paused' ? '恢复执行' : '开始执行';
-      planBtns = `<button class="p-btn p-btn-red law-btn" type="button" data-action="ops-start-plan" data-focus-key="ops-start-plan"${startDisabled ? ' disabled' : ''} title="${esc(info.startReason)}">${label}${startDisabled ? ' · 不可用' : ''}</button><button class="p-btn p-btn-ghost law-btn" type="button" data-action="ops-cancel-plan" data-focus-key="ops-cancel-plan"${info.plan ? '' : ' disabled'} title="${info.plan ? '取消计划并撤回计划命令' : '尚无进攻计划'}">取消计划</button>`;
-    }
-    const frontNames = front ? front.provinceIds.map(provinceNameOf).join('、') : '';
-    const existingTargets = info.targets.length ? info.targets.map(provinceNameOf).join('、') : '未设定';
+      return `<div class="battle-row" data-battle-province="${esc(b.provinceId)}"><div><b>${esc(prov ? prov.name : b.provinceId)} <span class="p-tag">${esc(TERRAIN[prov ? prov.terrain : 'plains'] || '')} · 宽 ${b.width}</span></b><small>${esc(atk ? atk.name : b.attackerCountryId)} 参战 ${actA}/${(b.attackerDivisions || []).length} 师 vs ${esc(def ? def.name : b.defenderCountryId)} 参战 ${actD}/${(b.defenderDivisions || []).length} 师 · 已战 ${b.hours} 小时 · 伤亡 ${b.attackerCasualties}/${b.defenderCasualties}</small></div><button class="p-btn law-btn" type="button" data-action="ops-focus-battle" data-province="${esc(b.provinceId)}" data-focus-key="ops-battle:${esc(b.provinceId)}" title="在地图上选中该省区">定位</button></div>`;
+    }).join('') : '<p class="p-lead" style="margin:0">当前没有进行中的战斗；宣战后选中部队并点击相邻敌省即可进攻（无防守省区直接占领）。</p>';
+    const power = me.divisions.filter(d => d.armyId === army.id).reduce((sum, d) => sum + operations.divisionPower(me, d), 0);
+    const selDiv = state.selectedDivision ? me.divisions.find(d => d.id === state.selectedDivision) : null;
     return `${me.capitulated ? '<p class="p-callout"><b>已投降</b>本国已投降，无法继续下达命令；可查看战局与其余国家行动。</p>' : ''}
-      <p class="p-lead">为集团军设定前线（己方控制省区与邻国控制省区的边界）后，师会按最少占用自动向前线省区开拔；为已设前线的集团军选择相邻敌省作为进攻线目标，计划进入准备态并按小时累积准备度（上限受学说 planningBonus 影响，速率受侦察/工兵支援连影响）。向邻国宣战后，执行计划或右键敌对省区即可越境进攻：战斗每小时按地形宽度选出参战师（超出为预备队），计入地形/要塞防御与装甲/穿深优势，对组织度、人力与装备造成伤害；守方组织度耗尽会撤往相邻己方省区（无退路则被歼灭），攻方组织度耗尽则停止进攻。</p>
-      <p class="p-callout"><b>阶段 B7–B10</b>已实装最小宣战入口、省区战斗（宽度/预备队、地形/要塞/装甲修正、每小时组织度/人力/装备伤害）、撤退/歼灭、攻方耗尽、无防守直接占领、胜利点追踪与投降（首都失守且失去胜利点 ≥ 70%，或无可战师且人力耗尽）；B8 补给与包围、B9 原创事件链/每日 AI/胜负结算与 B10 存档/教程均已接入；完整外交关系/阵营/通行权/贸易/和会仍属 C2。</p>
+      <p class="p-lead">选中一支部队，然后在地图上点击己方省区移动、点击相邻的红色敌省进攻；点击“驻守”停止当前命令。集团军只是编组，不再需要设定前线或等待准备度。</p>
       <div class="p-grid-3">
         <div class="p-stat"><span>集团军</span><b>${me.armies.length} / ${rules.operations.maxArmies}</b><small>已选 ${esc(army.name)}</small></div>
-        <div class="p-stat"><span>本军实力</span><b>${info.divisionCount} 个师</b><small>战力 ${info.power} · 待编 ${me.divisions.filter(d => !d.armyId).length}</small></div>
-        <div class="p-stat"><span>准备度</span><b>${info.plan ? `${info.readiness} / ${info.maxReadiness}` : '—'}</b><small>${esc(statusText)}</small></div>
+        <div class="p-stat"><span>本军实力</span><b>${me.divisions.filter(d => d.armyId === army.id).length} 个师</b><small>战力 ${power.toFixed(1)} · 待编 ${me.divisions.filter(d => !d.armyId).length}</small></div>
+        <div class="p-stat"><span>选中部队</span><b>${selDiv ? esc(selDiv.name) : '未选中'}</b><small>${selDiv ? esc(provinceNameOf(selDiv.provinceId)) : '点击下方师名或地图立体兵牌'}</small></div>
       </div>
-      <div class="p-note">当前时间：${esc(politics.dateLabel(S.clock))} ${esc(politics.timeLabel(S.clock))} · ${me.capitulated ? '已投降' : me.atWar ? '处于战争状态（可越境进攻）' : '未宣战（先在下方宣战才能越境进攻）'} · 胜利点 ${vpInfo ? Math.max(0, vpInfo.totalVp - vpInfo.lostVp) : 0}/${vpInfo ? vpInfo.totalVp : 0}${vpInfo && vpInfo.capitalLost ? '（首都失守）' : ''} · 前线目标：${front ? `${esc(enemyCountry ? enemyCountry.name : front.enemyCountryId)}（${esc(frontNames)}）` : '未设置'}</div>
-      <div class="p-section" data-ops-war><h3 class="p-section-title">宣战与战争状态 <small>B7 最小宣战入口 · 完整外交在 B9/C2</small></h3>
+      <div class="p-note">当前时间：${esc(politics.dateLabel(S.clock))} ${esc(politics.timeLabel(S.clock))} · ${me.capitulated ? '已投降' : me.atWar ? '处于战争状态（可越境进攻）' : '未宣战（先在下方宣战）'} · 胜利点 ${vpInfo ? Math.max(0, vpInfo.totalVp - vpInfo.lostVp) : 0}/${vpInfo ? vpInfo.totalVp : 0}${vpInfo && vpInfo.capitalLost ? '（首都失守）' : ''}</div>
+      <div class="p-section" data-ops-war><h3 class="p-section-title">宣战与战争状态 <small>接壤邻国</small></h3>
         <div class="ops-war-actions">${warRows}</div>
       </div>
-      <div class="p-section" data-ops-armies><h3 class="p-section-title">集团军 <small>选中 / 新建 / 改名</small></h3>
+      <div class="p-section" data-ops-armies><h3 class="p-section-title">集团军 <small>编组 / 改名 / 新建</small></h3>
         <div class="ops-army-grid">${armyCards}</div>
         <div class="ops-inline-form">
           <label for="opsArmyName"><span>改名</span><input id="opsArmyName" class="text-input" type="text" maxlength="${rules.operations.maxArmyNameLength}" value="${esc(state.opsRenameName)}" data-focus-key="opsArmyName" autocomplete="off" spellcheck="false" aria-label="选中集团军名称"></label>
@@ -1816,29 +1847,12 @@
           <button class="p-btn p-btn-red law-btn" type="button" data-action="ops-create-army" data-focus-key="ops-create" title="新建一个集团军">新建集团军</button>
         </div>
       </div>
-      <div class="p-section" data-ops-divisions><h3 class="p-section-title">师编组 <small>编入「${esc(army.name)}」或调出为待编</small></h3>${divRows}</div>
-      <div class="p-section" data-ops-front><h3 class="p-section-title">前线 <small>己方控制省区 × 邻国控制省区边界</small></h3>
-        ${front ? `<p class="p-note">当前前线：${esc(enemyCountry ? enemyCountry.name : front.enemyCountryId)} · ${esc(frontNames)}</p><div class="p-actions"><button class="p-btn p-btn-ghost law-btn" type="button" data-action="ops-clear-front" data-focus-key="ops-clear-front" title="清除前线与进攻计划并取消相关命令">清除前线</button></div>` : ''}
-        ${neighborRows}
-      </div>
-      <div class="p-section" data-ops-battles><h3 class="p-section-title">进行中的战斗 <small>B7 每小时结算 · 宽度/预备队/地形/要塞/装甲</small></h3>
+      <div class="p-section" data-ops-divisions><h3 class="p-section-title">师编组 <small>点击师名即选中；编入「${esc(army.name)}」或调出为待编</small></h3>${divRows}</div>
+      <div class="p-section" data-ops-battles><h3 class="p-section-title">进行中的战斗 <small>每小时结算 · 宽度/预备队/地形/要塞/装甲</small></h3>
         <div class="battle-list">${warBattles}</div>
-      </div>
-      <div class="p-section" data-ops-line><h3 class="p-section-title">进攻线与准备度 <small>${front ? `目标国：${esc(enemyCountry ? enemyCountry.name : front.enemyCountryId)}` : '需先设前线'}</small></h3>
-        ${candidateRows}
-        <div class="p-actions">${lineBtn}</div>
-        <div class="ops-plan-box" data-ops-plan data-plan-status="${esc(info.status)}">
-          <div class="ops-plan-head"><b>计划：${esc(statusText)}</b><span class="p-tag ${info.status === 'executing' ? 'is-cyan' : info.status === 'paused' ? 'is-amber' : 'is-ink'}">${esc(opsStatusLabel(info.status))}</span></div>
-          <div class="p-meter-row"><span>准备度 ${info.readiness} / ${info.threshold}（上限 ${info.maxReadiness}）</span><div class="p-meter ${info.status === 'executing' ? 'is-cyan' : 'is-amber'}"><i style="width:${pct}%"></i></div><b>${info.readiness}/${info.maxReadiness}</b></div>
-          <small class="ops-plan-meta">现有目标：${esc(existingTargets)}${front ? ` · 待设定 ${state.opsTargets.length} 个` : ''}</small>
-          <small class="ops-plan-meta">集团军补给比例 ${Math.round((info.supplyRatio == null ? 1 : info.supplyRatio) * 100)}%（战斗输出系数 ${Number(info.supplyFactor == null ? 1 : info.supplyFactor).toFixed(2)}）；低于 ${Math.round((rules.supply ? rules.supply.planBlockRatio : 0.3) * 100)}% 时执行受阻；补员与组织度恢复按省区补给比例缩放</small>
-          <small class="ops-plan-meta">速率 +${info.gainPerDay.toFixed(1)}/日（基础 ${rules.operations.baseReadinessGainPerDay}${info.recon ? ` +侦察 ${Math.round(rules.operations.reconGainBonus * 100)}%` : ''}${info.engineer ? ` +工兵 ${Math.round(rules.operations.engineerGainBonus * 100)}%` : ''}）；上限 ${info.maxReadiness} = ${rules.operations.baseReadinessCap} + 学说 ${Math.round(info.planningBonus * 100)}%；门槛 ${info.threshold}</small>
-          ${info.blockedReason ? `<small class="ops-plan-blocked">受阻：${esc(info.blockedReason)}</small>` : ''}
-          <div class="p-actions">${planBtns}</div>
-        </div>
-      </div>
-      <p class="p-lock">阶段 B10 已接入：集团军编组/前线/进攻线/准备度/执行暂停取消、师移动与相邻攻击、宣战、省区战斗（宽度/预备队、地形/要塞/装甲、组织度/人力/装备损失、补给输出修正）、撤退/歼灭/攻方耗尽、无防守与战斗占领、胜利点与投降、补给网络（首都/枢纽源、铁路与地形边权、距离衰减与容量、短缺/孤立/每日损耗、补员与恢复缩放）、B9 事件链/AI/胜负与 B10 存档/教程；完整外交/和会仍属 C2。</p>`;
+      </div>`;
   }
+
 
   /* ── 抽屉面板 ─────────────────────────────────────────────── */
   /* ── B8 后勤与补给面板 ─────────────────────────────────────── */
@@ -2103,12 +2117,12 @@
     },
     ops: {
       kicker: 'ARMY GROUP & OPERATIONS · B10',
-      title: '集团军与作战计划',
+      title: '集团军与陆战',
       render() {
         if (isGen() && state.sim && operations) return renderOperationsPanel();
-        return `<p class="p-lead">集团军编组、前线、进攻线、准备度计划与陆战规则仅对生成世界启用。</p>
-          <p class="p-callout"><b>样例战区</b>本样例夹具沿用阶段 A 原型计划栏（仅界面三态），不运行 B6/B7 规则；请从主菜单「开始新战役 → 生成世界」体验真实地图作业、作战计划与陆战。</p>
-          <p class="p-lock">B10 已在生成世界启用：集团军/师列表、前线与自动铺开、进攻线与准备度、执行/暂停/取消、逐小时移动与相邻攻击、宣战、省区战斗（宽度/预备队/地形/要塞/装甲/补给）、撤退/歼灭/占领与投降、B9 事件/AI/胜负与 B10 存档教程。</p>`;
+        return `<p class="p-lead">集团军编组、直接移动/进攻/驻守与陆战规则仅对生成世界启用。</p>
+          <p class="p-callout"><b>样例战区</b>本样例夹具仅用于展示界面；请从主菜单「开始新战役 → 生成世界」体验真实地图、直接指挥与陆战。</p>
+          <p class="p-lock">生成世界已启用：集团军编组、选中立体兵牌后直接移动/进攻/驻守、宣战、省区战斗、撤退/歼灭、占领与投降、补给网络、事件/AI/胜负与存档。</p>`;
       }
     },
     logistics: {
@@ -2170,7 +2184,7 @@
             ${relationRows}
           </div>
           <div class="p-actions"><button class="p-btn p-btn-red" type="button" disabled title="阶段 C2 接入">提出最后通牒</button><button class="p-btn" type="button" disabled title="阶段 C2 接入">贸易与通行权</button></div>
-          <p class="p-lock">阶段 C2 接入：外交关系值、阵营、通行权、贸易与和会；当前 AI/玩家宣战入口位于「集团军与计划」面板。</p>`;
+          <p class="p-lock">更完整的外交关系、阵营、通行权、贸易与和会尚未开放；当前宣战入口位于「集团军」面板。</p>`;
       }
     },
     save: {
@@ -2209,8 +2223,8 @@
         foot[0].textContent = '阶段 B5 · 师模板与征兵';
         foot[1].textContent = '模板版本 · 训练队列 · 现役师补员与升级';
       } else if (state.panel === 'ops' && state.sim) {
-        foot[0].textContent = '阶段 B10 · 集团军、作战计划与陆战';
-        foot[1].textContent = '编组/前线/进攻线 · 宣战 · 战斗/占领/投降';
+        foot[0].textContent = '集团军与直接指挥';
+        foot[1].textContent = '编组 · 移动/进攻/驻守 · 战斗/占领/投降';
       } else if (state.panel === 'diplomacy' && state.sim) {
         foot[0].textContent = '阶段 B10/B9/C2 · 外交与战局';
         foot[1].textContent = '最小宣战 B7 · AI/事件/胜负 B9 · 完整外交与和会 C2';
@@ -2301,7 +2315,7 @@
       kicker: 'NEW CAMPAIGN · WORLD SETUP (B10)',
       title: '新战役：设定你的大世界',
       body: `
-        <p class="sheet-lead">世界规模、势力数量、大陆形态、资源、难度与种子由你在开局前决定。B10 保留确定性生成器并接入完整陆战核心闭环：时钟、政治/法案、科研/建造/资源、军工生产、征兵部署、地图作业/作战计划、陆战/占领/投降、补给/包围、AI/原创事件/胜负结算与 3 槽存档/导出导入/教程：同配置 + 同种子复现同一世界；生成后进入全屏预览并选择你要执掌的势力。</p>
+        <p class="sheet-lead">世界规模、势力数量、大陆形态、资源、难度与种子由你在开局前决定。确定性生成器会产出九类地形与河湖；开局后由顾问带你完成科研、建造、军工、征兵和直接指挥，逐步进入陆战、补给、事件与胜负结算。同配置 + 同种子复现同一世界；生成后进入全屏预览并选择你要执掌的势力。</p>
         ${inSession ? '<p class="p-callout" style="margin:8px 0 0"><b>注意</b>开始新世界会替换当前对局；当前对局可通过「存档」面板保存到 3 槽自动档或导出 JSON；点「返回」则保留当前对局。</p>' : ''}
         <div class="field-group">
           <div class="field-head"><h3>世界规模</h3><span>四档规模 · 巨型世界为多大陆特大型世界</span></div>
@@ -2342,7 +2356,7 @@
         </div>
         <div class="summary-strip"><span>当前世界蓝图</span><strong data-summary>${esc(setupSummary())}</strong></div>
         <div class="gen-result" id="worldSummaryResult" hidden></div>
-        <p class="fine-print">巨型世界固定为 3–5 块大小不一的大陆隔海相望，每块大陆至少 2 个势力且内部陆地连通；B 阶段跨陆不可通行，海军登陆与跨海投送在阶段 C4 接入。B1–B10 已接入：时钟、政治/法案、科研/建造、资源产出、军工生产、征兵部署、作战计划、陆战/占领/投降、补给/包围、AI/事件/胜负与存档/教程；后续阶段 C/D 扩展聚焦、外交、空战、海军与发布。</p>`,
+        <p class="fine-print">巨型世界固定为 3–5 块大小不一的大陆隔海相望，每块大陆至少 2 个势力且内部陆地连通；当前版本跨陆不可通行，海军登陆尚未开放。已接入：时钟、政治/法案、科研/建造、资源、军工、征兵、直接指挥、陆战/占领/投降、补给、AI/事件/胜负与存档。</p>`,
       foot: `<button class="p-btn p-btn-ghost" type="button" data-close-sheet>返回</button><button class="p-btn p-btn-red" type="button" data-action="world-generate">生成世界并预览</button>`
     };
   }
@@ -2365,41 +2379,44 @@
   }
   function helpSheet() {
     return {
-      kicker: 'FIELD MANUAL · STAGE B10',
-      title: '操作与阶段 B10 说明（含新手教程）',
-      body: `<p class="sheet-lead">当前是 P3 / 阶段 B10：在阶段 A「铁幕夜哨」界面与 B1 世界生成、B2 时钟/政治/法案、B3 科研/建造/资源、B4 军工、B5 师模板/征兵、B6 集团军/作战计划、B7 陆战/占领/投降之上，接入 B8 补给与包围、B9 原创事件链/每日 AI/胜负结算，以及 B10 3 槽轮换自动档/JSON 导出导入/偏好持久化/教程帮助。地图与数值来自 B10 生成世界；16 省区样例夹具仅作阶段 A 对照。</p>
-        <p class="p-callout"><b>重要边界</b>B1–B10 已形成可玩的陆战核心闭环；外交关系值/阵营/通行权/贸易/和会（C2）、国家聚焦与顾问（C1）、空战/海军登陆/占领抵抗与情报（C3–C5）等阶段 C/D 扩展尚未接入。带删除线的按钮或禁用按钮均带不可用原因；B 阶段跨陆不可通行（C4 接入海军登陆与跨海投送）。</p>
-        <div class="p-section" data-tutorial><h3 class="p-section-title">新手教程 <small>5 步上手一局</small></h3>
-          <div class="p-row"><div><b>1. 生成世界并选择势力</b><small>主菜单「开始新战役」→ 选规模/势力数/大陆形态/资源/难度/种子 →「生成世界并预览」→ 选择任一势力开始。开局默认暂停，建议先按空格或 1–3 档观察时钟与日结。</small></div></div>
-          <div class="p-row"><div><b>2. 打好内政基础</b><small>依次查看政治（颁布征兵/经济法案）、科研（选 2 个低成本科技起步）、生产（建造页加民用/军用工厂与基础设施；军工页给步兵装备等产线分配军用工厂）、征兵（征召新师并在连通省区部署）。</small></div></div>
-          <div class="p-row"><div><b>3. 组织军队并宣战</b><small>在「集团军与计划…」新建/改名集团军、编入师、设置前线（师会自动开拔）；在「宣战与战争状态」向接壤邻国宣战；选择相邻敌省设进攻线并等准备度达到门槛后开始执行，或关闭面板后选中师右键敌对省区直接进攻。</small></div></div>
-          <div class="p-row"><div><b>4. 推进战局并维持补给</b><small>战斗中观察右侧「进行中的战斗」与地图战斗标记；打开「后勤」面板或按 M 切到补给地图查看青线链路/菱形源/橙斜线短缺/红斜线断供，打通走廊或后撤休整；断供省区的师会按日损耗且恢复/补员受限。</small></div></div>
-          <div class="p-row"><div><b>5. 处理事件、胜负与存档</b><small>第 12 日起会陆续触发 3 条原创事件链（默认自动暂停并弹窗，可在设置关闭自动暂停）；达到征服/胜利点霸权/本国投降或第 180 日到期计分时结算；在「存档」面板查看 3 槽自动档、立即保存、读取、删除或导出/导入 JSON；主菜单可「返回当前战役」。</small></div></div>
+      kicker: 'FIELD MANUAL · 3 分钟上手',
+      title: '新手指南与规则速查',
+      body: `<p class="sheet-lead">你只需要记住一个循环：看右侧顾问卡采纳建议，选中地图上的立体兵牌点击省区下令，然后点顶栏“结束今日”。所有复杂系统都会在需要时通过左侧面板逐步接触。</p>
+        <div class="p-section" data-tutorial><h3 class="p-section-title">五步上手一局 <small>引导卡会用真实进度勾选</small></h3>
+          <div class="p-row"><div><b>1. 先定两件国策</b><small>顾问卡里的“开始研究”和“加入建造”各点一次。科研每天自动推进，民用工厂提供建造点。</small></div></div>
+          <div class="p-row"><div><b>2. 让工厂和军营转起来</b><small>采纳“分配工厂”和“开始征召”。军用工厂每天产出装备，新师训练完成后会部署在首都。</small></div></div>
+          <div class="p-row"><div><b>3. 亲自指挥一支部队</b><small>点击地图上的己方立体兵牌或右侧师列表。青色虚线是相邻己方可移动省区：左键点击即可移动；宣战后红色相邻敌省可点击进攻；点“驻守”停在原地。</small></div></div>
+          <div class="p-row"><div><b>4. 推进一天</b><small>点顶栏“结束今日”。时间推进到下一个 24:00 并暂停；若爆发新战斗或宣战会提前停下。顾问卡会显示今日简报。</small></div></div>
+          <div class="p-row"><div><b>5. 宣战并占领一个省区</b><small>打开“集团军”面板，在接壤邻国一栏点“宣战”；选中部队后点击相邻红色敌省进攻。无防守省区直接占领。</small></div></div>
         </div>
-        <div class="p-section"><h3 class="p-section-title">完整规则速查 <small>B1–B10</small></h3>
-          <div class="p-row"><div><b>时钟与日结</b><small>Space 暂停/继续，1–5 档（1/2/4/8/16 模拟小时/秒）；逢 24:00 固定顺序：科研 → 建造 → 资源 → 军工 → 征兵训练/补员 → 政治；每小时先师移动/准备度/计划，再战斗，再补给重算与胜负检查；再执行事件链与 AI 每日决策。1 档与 5 档到同一小时的事件流与状态一致。</small></div></div>
-          <div class="p-row"><div><b>陆战与投降（B7）</b><small>地形宽度（平原 24/森林 20/丘陵 16/山地 10）选参战师，超出为预备队；防御值吃地形/要塞（+8%/级）并受装甲/穿深优势（输出 ×1.5/承伤 ×0.5）影响；守方组织度耗尽撤退（无退路歼灭），攻方耗尽停止；占领按胜利点推进，首都失守且失去胜利点 ≥70% 或无可战师且人力耗尽即投降。</small></div></div>
-          <div class="p-row"><div><b>补给与包围（B8）</b><small>首都（容量 48）与补给枢纽（容量 28）为源，沿己方控制省区传导；边成本 = 地形成本 ×（铁路 ×0.5 或 1）× 基础设施减免，容量每距离 ×0.92 衰减，超过距离 18 或走廊被切断即孤立断供。短缺/孤立按比例降低组织度恢复、补员/装备补充与战斗输出（最低 ×0.35），并每日按 2%×(1−比例) 造成人力与装备损耗；占领后立即重建前线并调整受影响训练目标/无效订单。</small></div></div>
-          <div class="p-row"><div><b>AI、事件与胜负（B9）</b><small>AI 国家自第 12 日起每日通过同一命令层决定法案/科研/建造/军工/征兵，第 40 日起按索引错开向较弱邻国宣战并设定前线/进攻线/计划与直接进攻；尝试与受阻原因记录在 S.ai.actions（上限 1500）。3 条原创事件链各 2 个事件（第 12/14/16 日起触发，后续需前一事件标记）：玩家弹窗选择，AI 按意识形态自动选择；同一事件不重复。胜负：本国投降败北、其余势力全部投降征服胜利、控制世界胜利点 ≥65% 霸权胜利、第 180 日按胜利点 50%/人力 30%/工业 20% 计分（最高分并列平局）；结算界面显示路线、日期、世界设置、计分与统计。</small></div></div>
-          <div class="p-row"><div><b>存档、偏好与教程（B10）</b><small>自动档 3 槽轮换（每 3 模拟日与对局结束自动写入下一槽），可立即保存/读取/删除、导出 JSON 与文件/粘贴导入；导入前校验世界与状态，v0→v1 自动迁移，损坏/超版本/不匹配不会改变当前对局；偏好本地持久化；主菜单「返回当前战役」读取最近有效自动档；读档不重新生成世界。</small></div></div>
-          <div class="p-row"><div><b>战略资源与生产</b><small>顶栏显示钢铁/燃料/橡胶/稀有金属库存与净日产；资源来自控制省区标记 × 丰度系数，上限 2000；科研 34 项、6 类建造（民用/军用工厂、基础设施、铁路、要塞、补给枢纽）、5 条军工装备产线与装备库存；师模板 4 战斗营 + 3 支援连与不可变版本。</small></div></div>
+        <div class="p-section"><h3 class="p-section-title">地图、地形与水系 <small>效果同时显示在省区卡中</small></h3>
+          <div class="p-row"><div><b>九类陆地地形</b><small>平原、草原、森林、深林、丘陵、山地、沼泽、沙漠、冻土。它们分别影响行军耗时、战斗宽度、守方防御、步兵/炮兵/装甲/摩托化的攻防、补给消耗与每日组织恢复。例如深林让步兵更好防守，却让装甲和摩托化难以展开；草原则利于装甲和摩托化进攻。</small></div></div>
+          <div class="p-row"><div><b>河流</b><small>沿省界流动的蓝线：跨河行军耗时 ×1.25，渡河进攻输出 −15%。选中部队时，可攻击的相邻敌省以红色斜纹标出。</small></div></div>
+          <div class="p-row"><div><b>湖泊</b><small>省内蓝色水面：驻军在含湖泊省区时，每日组织恢复 +1、补给需求 −10%。河湖都不改变省区归属或连通性。</small></div></div>
+          <div class="p-row"><div><b>地图模式</b><small>左下角切换“地形 / 控制 / 补给”，或按 M。海面动态效果只出现在真正水域；设置里可开启“减少动态效果”。</small></div></div>
         </div>
-        <div class="p-section"><h3 class="p-section-title">快捷键 <small>输入框与预览中按提示</small></h3>
+        <div class="p-section"><h3 class="p-section-title">战斗与补给 <small>直接结算，不再需要作战计划</small></h3>
+          <div class="p-row"><div><b>陆地战斗</b><small>相邻省区每小时自动按地形宽度选出参战师（超出为预备队），计入地形/要塞/兵种修正与装甲/穿深优势；组织度或人力耗尽的一方撤退、被歼灭或停止进攻。没有防守的省区进入即占领。</small></div></div>
+          <div class="p-row"><div><b>补给与投降</b><small>首都与补给枢纽沿己方省区和铁路输送补给；短缺会降低恢复、补员与战斗输出并造成损耗。首都失守且失去 70% 胜利点，或无可战师且人力耗尽即投降。</small></div></div>
+          <div class="p-row"><div><b>已移除的旧系统</b><small>前线、进攻线、准备度、执行/暂停等“集团军计划”全部删除。集团军只保留编组作用，任何移动与进攻都由你在图上直接下令，AI 也使用同样的直接命令。</small></div></div>
+        </div>
+        <div class="p-section"><h3 class="p-section-title">快捷键 <small>输入框聚焦时不会抢占按键</small></h3>
           <dl class="p-key-list">
-            <dt><span class="p-kbd">Space</span></dt><dd>暂停 / 恢复时钟（样例战区仅切换界面状态；对局结束后时钟停止）</dd>
+            <dt><span class="p-kbd">Space</span></dt><dd>暂停 / 恢复时钟</dd>
             <dt><span class="p-kbd">1</span> … <span class="p-kbd">5</span></dt><dd>时间速度档（1/2/4/8/16 模拟小时/秒）</dd>
             <dt><span class="p-kbd">M</span></dt><dd>循环切换地形 / 控制 / 补给地图模式</dd>
-            <dt><span class="p-kbd">WASD</span> / 方向键</dt><dd>平移地图视角</dd>
-            <dt><span class="p-kbd">+</span> / <span class="p-kbd">−</span></dt><dd>以地图安全区中心缩放</dd>
-            <dt><span class="p-kbd">Home</span></dt><dd>复位镜头至全图适配</dd>
-            <dt><span class="p-kbd">Esc</span></dt><dd>关闭对话框 / 抽屉 / 确认框（事件弹窗需先选择）、取消选中省区；世界预览返回设定</dd>
-            <dt><span class="p-kbd">右键省区</span></dt><dd>选中己方师后：右键己方控制省区移动；右键敌对省区进攻（需先宣战）</dd>
+            <dt><span class="p-kbd">WASD</span> / 方向键、<span class="p-kbd">+</span>/<span class="p-kbd">−</span>、<span class="p-kbd">Home</span></dt><dd>平移、缩放与复位镜头</dd>
+            <dt><span class="p-kbd">左键</span></dt><dd>点击立体兵牌选中部队；选中后左键点击相邻己方省区移动、点击红色相邻敌省进攻</dd>
+            <dt><span class="p-kbd">右键省区</span></dt><dd>不切换当前选中，直接对目标下令移动或进攻</dd>
+            <dt><span class="p-kbd">Esc</span></dt><dd>关闭对话框 / 面板 / 取消选中</dd>
           </dl>
         </div>
-        <p class="fine-print">验收路径：开始新战役并选势力 → 内政/科研/建造/军工/征兵 → 集团军/前线/宣战/右键进攻 → 战斗/占领/投降 → 后勤补给与断供/恢复 → 处理事件弹窗 → 推进到结算界面（征服/胜利点 ≥65%/本国投降/第 180 日计分）→ 存档面板保存/读取或刷新后主菜单「返回当前战役」续玩。B11 全量回归与整局模拟已完成；仍需用户完成 Gate B 试玩确认后进入 C/D 阶段。</p>`,
+        <p class="fine-print">小提示：顾问卡右上角 × 可收起，点击顶栏“顾问”可重新打开。“结束今日”只推进到次日或重大事件，不会替你做决定。</p>`,
       foot: `<button class="p-btn p-btn-red" type="button" data-close-sheet>知道了</button>`
     };
   }
+
+
   function buildSheet(kind) {
     if (kind === 'world') return worldSheet();
     if (kind === 'settings') return settingsSheet();
@@ -2521,7 +2538,7 @@
     if (!selected) return '请选择一个势力：点击卡片，或按 ↑ / ↓ 切换后 Enter 确认。开始后你执掌米白势力，其余势力转为 AI。';
     const cap = byProvince.get(selected.capital);
     const armyCount = (p.armiesAll || []).filter(a => a.factionId === selected.id).length;
-    return `已选：${selected.name}（${selected.ideology} · ${selected.rulerTitle || selected.ruler}）。首都 ${cap ? cap.name : selected.capital} · ${selected.provinceCount} 省区 · ${armyCount} 个初始集团军。开始后你执掌米白，其余 ${p.factions.length - 1} 个势力转为 AI；B10 将启用小时时钟、政治/法案、科研/建造、资源产出、军工生产、征兵部署、作战计划、陆战/占领/投降、补给/包围、AI/事件/胜负与 3 槽存档。`;
+    return `已选：${selected.name}（${selected.ideology} · ${selected.rulerTitle || selected.ruler}）。首都 ${cap ? cap.name : selected.capital} · ${selected.provinceCount} 省区 · ${armyCount} 个初始集团军。开始后你执掌米白，其余 ${p.factions.length - 1} 个势力转为 AI；将启用小时时钟、内政、军工、征兵、直接指挥、陆战、补给、事件与 3 槽存档。`;
   }
   function updatePreviewSelectionUI(hintOverride) {
     const p = state.previewWorld, listEl = $('wpFactionList'); if (!p || !listEl) return;
@@ -2739,7 +2756,7 @@
     if (firstArmy) selectArmy(firstArmy.id, { silent: true });
     else { clearProvince(); updateCommandBar(); }
     const me = active.factions[0], k = active.meta.continentCount || 1;
-    const msg = `已执掌${me.name}并开局：${active.meta.provinceCount} 省区 / ${active.factions.length} 势力${k > 1 ? ` / ${k} 块大陆` : ''} · B10 已启用时钟、政治/法案、科研/建造、资源、军工、征兵、作战计划、陆战、补给、事件/AI 与存档（先在「集团军与计划」宣战，再右键敌对省区进攻；按 Space 或 1–5 推进时间）`;
+    const msg = `已执掌${me.name}并开局：${active.meta.provinceCount} 省区 / ${active.factions.length} 势力${k > 1 ? ` / ${k} 块大陆` : ''} · 已启用时钟、内政、军工、征兵、直接指挥、陆战、补给、事件/AI 与存档（先看右侧顾问卡；选中地图兵牌后点击省区移动或进攻；点“结束今日”或按 Space 推进时间）`;
     toast(msg, 4400);
     announce(msg + '。');
     $('map').focus({ preventScroll: true });
@@ -3112,14 +3129,32 @@
   function opsAction(action, el) {
     if (!state.sim || !isPlayingSim() || !commands || !operations) return;
     const me = playerCountry(); if (!me) return;
-    const army = me.armies.find(a => a.id === state.selectedArmy);
-    if (!army) return;
-    const day = politics.dayNumber(state.sim.clock);
+    const army = me.armies.find(a => a.id === state.selectedArmy) || null;
     const failMsg = (prefix, res) => {
       const reason = (res.params && res.params.reason) || res.code;
       toast(`${prefix}：${reason}`, 3400); announce(`${prefix}：${reason}。`);
     };
+    if (action === 'ops-select-army') {
+      opsSelectArmy(el.dataset.army);
+      return;
+    }
+    if (action === 'ops-select-division') {
+      const divId = el.dataset.division;
+      const d = me.divisions.find(x => x.id === divId);
+      if (!d) return;
+      state.selectedDivision = d.id;
+      if (d.armyId) state.selectedArmy = d.armyId;
+      state.selectedProvince = d.provinceId;
+      renderArmies(); renderDivisions(); updateCommandBar(); updateMapOverlay();
+      if (map) map.setState({ selected: d.provinceId, selectedDivision: d.id, selectedArmy: state.selectedArmy });
+      updateProvinceCard();
+      if (state.panel === 'ops' && !state.dialog) refreshOpenDrawerBody(`ops-div:${divId}`);
+      const msg = `已选中 ${d.name}（${provinceNameOf(d.provinceId)}）；在地图上点击己方省区移动、点击相邻红色敌省进攻。`;
+      toast(msg, 3200); announce(msg);
+      return;
+    }
     if (action === 'ops-rename-army') {
+      if (!army) return;
       const res = commands.dispatch(state.sim, { type: 'army.rename', countryId: me.id, armyId: army.id, name: state.opsRenameName });
       if (!res.ok) { failMsg('无法改名', res); return; }
       if (!res.events.length) { toast('集团军名称未变化。', 2200); if (state.panel === 'ops') refreshOpenDrawerBody('opsArmyName'); return; }
@@ -3139,12 +3174,12 @@
       const c = counterAt(ev.hqProvinceId);
       state.selectedCounter = c ? c.id : null;
       state.opsEditArmy = null;
-      state.opsTargets = [];
       if (map) map.setState({ selected: ev.hqProvinceId, selectedArmy: ev.armyId, selectedCounter: state.selectedCounter });
-      opsAfterChange(`ops-select:${ev.armyId}`, `已新建集团军「${ev.name}」（${ev.armyId}，司令部 ${provinceNameOf(ev.hqProvinceId)}），可继续编入师并设定前线。`);
+      opsAfterChange(`ops-select:${ev.armyId}`, `已新建集团军「${ev.name}」（司令部 ${provinceNameOf(ev.hqProvinceId)}），可在下方把师编入本军。`);
       return;
     }
     if (action === 'ops-assign-division' || action === 'ops-unassign-division') {
+      if (!army) return;
       const divId = el.dataset.division;
       const cmd = action === 'ops-assign-division'
         ? { type: 'army.assignDivision', countryId: me.id, armyId: army.id, divisionId: divId }
@@ -3153,32 +3188,8 @@
       if (!res.ok) { failMsg(action === 'ops-assign-division' ? '无法编入' : '无法调出', res); return; }
       if (!res.events.length) { toast('师编组未变化。', 2200); if (state.panel === 'ops') refreshOpenDrawerBody(`ops-div:${divId}`); return; }
       const div = me.divisions.find(d => d.id === divId);
-      let msg = action === 'ops-assign-division' ? `已将「${div ? div.name : divId}」编入「${army.name}」。` : `已将「${div ? div.name : divId}」调出为待编。`;
-      const dis = res.events.find(e => e.type === 'plan.disrupted');
-      if (dis) msg += `原集团军计划准备度 ${dis.readinessBefore}→${dis.readinessAfter}，状态变为${opsStatusLabel(dis.statusAfter)}。`;
+      const msg = action === 'ops-assign-division' ? `已将「${div ? div.name : divId}」编入「${army.name}」。` : `已将「${div ? div.name : divId}」调出为待编。`;
       opsAfterChange(`ops-div:${divId}`, msg);
-      return;
-    }
-    if (action === 'ops-set-front') {
-      const enemyId = el.dataset.enemy;
-      const res = commands.dispatch(state.sim, { type: 'army.setFront', countryId: me.id, armyId: army.id, enemyCountryId: enemyId });
-      if (!res.ok) { failMsg('无法设定前线', res); return; }
-      if (!res.events.length) { toast('该方向已是本军前线。', 2400); refreshOpenDrawerBody(`ops-front:${enemyId}`); return; }
-      const ev = res.events[0];
-      state.opsEditArmy = null; state.opsTargets = [];
-      const moves = ev.spread.filter(x => x.path && x.path.length).length;
-      const blocked = ev.spread.filter(x => x.blocked).length;
-      const msg = `已为「${army.name}」设定对「${ev.enemyName}」的前线：${ev.provinceIds.length} 个边界省区；${moves} 个师自动开拔${blocked ? `，${blocked} 个师无路可达` : ''}${ev.planCleared ? '；原进攻计划已清除' : ''}。`;
-      opsAfterChange(`ops-front:${enemyId}`, msg);
-      return;
-    }
-    if (action === 'ops-clear-front') {
-      const res = commands.dispatch(state.sim, { type: 'army.setFront', countryId: me.id, armyId: army.id, enemyCountryId: null });
-      if (!res.ok) { failMsg('无法清除前线', res); return; }
-      if (!res.events.length) { toast('当前没有前线。', 2200); if (state.panel === 'ops') refreshOpenDrawerBody(); return; }
-      const ev = res.events[0];
-      state.opsEditArmy = null; state.opsTargets = [];
-      opsAfterChange(`ops-select:${army.id}`, `已清除「${army.name}」前线${ev.planCleared ? '与进攻计划' : ''}，撤回 ${ev.ordersCleared} 条命令。`);
       return;
     }
     if (action === 'ops-declare-war') {
@@ -3188,9 +3199,9 @@
       const ev = res.events[0];
       state.opsEditArmy = null;
       syncHud(); renderArmies(); renderDivisions(); renderBattles(); updateCommandBar(); updateMapOverlay();
-      if (state.panel === 'ops' && !state.dialog) refreshOpenDrawerBody(`ops-select:${army.id}`);
+      if (state.panel === 'ops' && !state.dialog) refreshOpenDrawerBody('ops-war');
       if (state.selectedProvince) updateProvinceCard();
-      const msg = `已向「${ev.targetCountryName}」宣战：可对邻国控制省区右键进攻，或在进攻线计划执行时越境作战。`;
+      const msg = `已向「${ev.targetCountryName}」宣战：选中一支部队后，点击相邻红色敌省即可进攻。`;
       toast(msg, 4200); announce(msg + '。');
       return;
     }
@@ -3199,41 +3210,51 @@
       selectProvince(pid, { silent: true });
       toast(`已定位战斗省区：${provinceNameOf(pid)}。`, 2200);
       announce(`已定位战斗省区：${provinceNameOf(pid)}。`);
-      return;
     }
-    if (action === 'ops-toggle-target') {
-      const pid = el.dataset.province;
-      const set = new Set(state.opsTargets);
-      if (set.has(pid)) set.delete(pid); else set.add(pid);
-      state.opsTargets = [...set];
-      if (state.panel === 'ops' && !state.dialog) refreshOpenDrawerBody(`ops-target:${pid}`);
-      announce(`进攻线待设定目标 ${state.opsTargets.length} 个。`);
-      return;
+  }
+
+
+  function directOrderAt(pid, opts) {
+    opts = opts || {};
+    if (!(isGen() && state.sim && state.mode === 'playing' && operations && commands)) return false;
+    const c = playerCountry(); if (!c) return false;
+    const sp = state.sim.provinces.find(x => x.id === pid); if (!sp) return false;
+    const div = state.selectedDivision ? c.divisions.find(d => d.id === state.selectedDivision) : null;
+    if (!div) return false;
+    if (opts.left && pid !== div.provinceId) {
+      const ownHere = c.divisions.find(d => d.provinceId === pid && d.id !== div.id);
+      if (ownHere) { selectDivision(ownHere.id); return true; }
     }
-    if (action === 'ops-set-line') {
-      const res = commands.dispatch(state.sim, { type: 'army.setOffensiveLine', countryId: me.id, armyId: army.id, targetProvinceIds: state.opsTargets.slice() });
-      if (!res.ok) { failMsg('无法设定进攻线', res); return; }
-      if (!res.events.length) { toast('进攻线目标未变化。', 2200); if (state.panel === 'ops') refreshOpenDrawerBody('ops-set-line'); return; }
-      const ev = res.events[0];
-      state.opsEditArmy = null;
-      const msg = ev.created
-        ? `已为「${army.name}」设定进攻线（${ev.targetProvinceIds.length} 个目标），计划进入准备态：上限 ${ev.maxReadiness}%，门槛 ${ev.threshold}%，速率 +${ev.gainPerDay.toFixed(1)}/日。`
-        : `已更新「${army.name}」进攻线（${ev.targetProvinceIds.length} 个目标）：准备度 ${ev.readinessBefore}→${ev.readinessAfter}（改目标 −${ev.penalty}），回到准备态。`;
-      opsAfterChange('ops-set-line', msg);
-      return;
+    if (sp.controller === c.id) {
+      if (sp.id === div.provinceId) return false;
+      const res = commands.dispatch(state.sim, { type: 'division.move', countryId: c.id, divisionId: div.id, targetProvinceId: pid });
+      if (!res.ok) {
+        const reason = (res.params && res.params.reason) || res.code;
+        toast(`无法移动：${reason}`, 3400); announce(`无法移动：${reason}。`);
+        return true;
+      }
+      const ev = res.events.find(e => e.type === 'division.move_ordered') || res.events[0];
+      if (IA.sim.advisor) IA.sim.advisor.markDone(state.sim, 'order');
+      syncHud(); renderArmies(); renderDivisions(); updateCommandBar(); updateMapOverlay();
+      if (state.panel === 'ops' && !state.dialog) refreshOpenDrawerBody(true);
+      const msg = `已下令「${div.name}」移动至「${sp.name}」：${ev.path.length} 省区，预计 ${ev.etaHours.toFixed(1)} 小时（速度 ${ev.speed}）。`;
+      toast(msg, 4200); announce(msg + '。');
+      return true;
     }
-    if (action === 'ops-start-plan' || action === 'ops-pause-plan' || action === 'ops-cancel-plan') {
-      const type = action === 'ops-start-plan' ? 'army.startPlan' : action === 'ops-pause-plan' ? 'army.pausePlan' : 'army.cancelPlan';
-      const res = commands.dispatch(state.sim, { type, countryId: me.id, armyId: army.id });
-      if (!res.ok) { failMsg(action === 'ops-start-plan' ? '无法执行计划' : action === 'ops-pause-plan' ? '无法暂停计划' : '无法取消计划', res); return; }
-      const ev = res.events[0];
-      let msg;
-      if (action === 'ops-start-plan') msg = `${ev.resumed ? '已恢复执行' : '已开始执行'}「${army.name}」计划：准备度 ${ev.readiness}/${ev.threshold}${me.atWar ? '' : '（未宣战：先在「集团军与计划」向邻国宣战，越境进攻受阻，受阻原因显示在底栏）'}。`;
-      else if (action === 'ops-pause-plan') msg = `已暂停「${army.name}」计划：准备度保持 ${ev.readiness}%，撤回计划命令 ${ev.clearedOrders} 条。`;
-      else msg = `已取消「${army.name}」进攻计划，撤回计划命令 ${ev.clearedOrders} 条。`;
-      if (action === 'ops-cancel-plan') state.opsEditArmy = null;
-      opsAfterChange(action === 'ops-cancel-plan' ? 'ops-select:' + army.id : 'ops-set-line', msg);
+    const res = commands.dispatch(state.sim, { type: 'division.attack', countryId: c.id, divisionId: div.id, targetProvinceId: pid });
+    if (!res.ok) {
+      const reason = (res.params && res.params.reason) || res.code;
+      toast(`无法进攻：${reason}`, 3800); announce(`无法进攻：${reason}。`);
+      return true;
     }
+    const ev = res.events[0];
+    if (IA.sim.advisor) IA.sim.advisor.markDone(state.sim, 'order');
+    syncHud(); renderArmies(); renderDivisions(); updateCommandBar(); updateMapOverlay();
+    if (state.panel === 'ops' && !state.dialog) refreshOpenDrawerBody(true);
+    const holder = state.sim.countries.find(x => x.id === sp.controller);
+    const msg = `已下令「${div.name}」进攻「${sp.name}」（${holder ? holder.short : sp.controller}控制）${ev.river ? '，正在渡河' : ''}：${ev.note || operations.attackNote}。`;
+    toast(msg, 4200); announce(msg + '。');
+    return true;
   }
 
   function bindEvents() {
@@ -3318,10 +3339,30 @@
       const b = e.target.closest('[data-map-mode]'); if (b) setMapMode(b.dataset.mapMode);
     });
     $('provinceCard').addEventListener('click', e => { if (e.target.closest('#pcClose')) { clearProvince(); announce('已取消选中省区。'); } });
-    $('commandBar').addEventListener('click', e => {
-      if (e.target.closest('#planPrimary')) planAction('primary');
-      else if (e.target.closest('#planCancel')) planAction('cancel');
-      else if (e.target.closest('#opsOpen')) openPanel('ops', { trigger: e.target.closest('#opsOpen') });
+    const unitBar = $('unitBar');
+    if (unitBar) unitBar.addEventListener('click', e => {
+      if (e.target.closest('#unitHold')) unitHoldSelected();
+      else if (e.target.closest('#unitDeselect')) unitDeselect();
+      else if (e.target.closest('#unitOpen')) openPanel('ops', { trigger: e.target.closest('#unitOpen') });
+    });
+    const endBtn = $('endDayBtn');
+    if (endBtn) endBtn.addEventListener('click', () => endDay());
+    const guideCard = $('guideCard');
+    if (guideCard) guideCard.addEventListener('click', e => {
+      const hide = e.target.closest('#guideHide');
+      if (hide) {
+        state.guideCollapsed = true;
+        updateGuideCard();
+        toast('已收起顾问卡；点击顶栏「顾问」可重新打开。', 2400);
+        return;
+      }
+      const rec = e.target.closest('[data-guide-rec]');
+      if (rec) runGuideRec(Number(rec.dataset.guideRec));
+    });
+    const advisorToggle = $('advisorToggle');
+    if (advisorToggle) advisorToggle.addEventListener('click', () => {
+      state.guideCollapsed = !state.guideCollapsed;
+      updateGuideCard();
     });
     $('drawer').addEventListener('click', e => {
       if (e.target.closest('[data-close-drawer]')) { closePanel(); return; }
@@ -3557,7 +3598,19 @@
       try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
       if (state.menuOpen || state.dialog) return;
       if (!wasDrag && e.button === 0) {
-        selectProvince(map.pickAt(e.clientX, e.clientY));
+        const hitUnit = map.pickUnitAt ? map.pickUnitAt(e.clientX, e.clientY) : null;
+        if (hitUnit) {
+          if (state.sim && hitUnit.countryId === state.sim.playerId) {
+            selectDivision(hitUnit.divisionId);
+          } else {
+            selectProvince(hitUnit.provinceId, { silent: true });
+            toast('这是敌方部队；选中一支己方部队后点击相邻敌省即可进攻。', 2600);
+          }
+          return;
+        }
+        const pid = map.pickAt(e.clientX, e.clientY);
+        if (pid && directOrderAt(pid, { left: true })) return;
+        selectProvince(pid);
       }
     });
     canvas.addEventListener('pointercancel', () => { drag = null; canvas.classList.remove('is-dragging'); });
@@ -3579,46 +3632,9 @@
       }
       const pid = map.pickAt(e.clientX, e.clientY);
       if (!pid) { toast('此处没有省区目标。', 2200); return; }
-      const p = byProvince.get(pid);
-      if (isGen() && state.sim && state.mode === 'playing' && operations) {
-        const sp = state.sim.provinces.find(x => x.id === pid);
-        if (!sp) return;
-        const c = playerCountry(); if (!c) return;
-        if (!state.selectedDivision || !c.divisions.some(d => d.id === state.selectedDivision)) {
-          const first = c.divisions.find(d => d.armyId === state.selectedArmy) || c.divisions[0];
-          if (!first) { toast('尚无现役师可下达命令。', 2600); return; }
-          state.selectedDivision = first.id;
-          if (first.armyId) state.selectedArmy = first.armyId;
-        }
-        const div = c.divisions.find(d => d.id === state.selectedDivision);
-        if (!div) return;
-        if (sp.controller === c.id) {
-          const res = commands.dispatch(state.sim, { type: 'division.move', countryId: c.id, divisionId: div.id, targetProvinceId: pid });
-          if (!res.ok) {
-            const reason = (res.params && res.params.reason) || res.code;
-            toast(`无法移动：${reason}`, 3400); announce(`无法移动：${reason}。`);
-            return;
-          }
-          const ev = res.events.find(e => e.type === 'division.move_ordered') || res.events[0];
-          const dis = res.events.find(e => e.type === 'plan.disrupted');
-          syncHud(); renderArmies(); renderDivisions(); updateCommandBar(); updateMapOverlay();
-          if (state.panel === 'ops' && !state.dialog) refreshOpenDrawerBody(true);
-          const msg = `已下令「${div.name}」移动至「${sp.name}」：${ev.path.length} 省区，预计 ${ev.etaHours.toFixed(1)} 小时（速度 ${ev.speed}）${dis ? `；集团军计划准备度 ${dis.readinessBefore}→${dis.readinessAfter}${dis.statusAfter === 'paused' ? '，计划转为已暂停' : ''}` : ''}。`;
-          toast(msg, 4200); announce(msg + '。');
-        } else {
-          const res = commands.dispatch(state.sim, { type: 'division.attack', countryId: c.id, divisionId: div.id, targetProvinceId: pid });
-          if (!res.ok) {
-            const reason = (res.params && res.params.reason) || res.code;
-            toast(`无法进攻：${reason}`, 3800); announce(`无法进攻：${reason}。`);
-            return;
-          }
-          const ev = res.events[0];
-          syncHud(); renderArmies(); renderDivisions(); updateCommandBar(); updateMapOverlay();
-          if (state.panel === 'ops' && !state.dialog) refreshOpenDrawerBody(true);
-          const holder = state.sim.countries.find(x => x.id === sp.controller);
-          const msg = `已下令「${div.name}」进攻「${sp.name}」（${holder ? holder.short : sp.controller}控制）：${ev.note || operations.attackNote}。`;
-          toast(msg, 4200); announce(msg + '。');
-        }
+      if (isGen() && state.sim && state.mode === 'playing') {
+        if (!state.selectedDivision) { toast('请先点击地图兵牌或右侧师列表选择一支部队。', 2600); return; }
+        directOrderAt(pid);
         return;
       }
       if (!state.selectedArmy) { toast('请先在右侧「战区编制」选择一个集团军。', 2400); return; }

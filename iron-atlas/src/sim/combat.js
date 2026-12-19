@@ -29,7 +29,12 @@
     return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
   }
   function countryById(S, id) { return politics.findCountry(S, id); }
-  function terrainDef(terrain) { return C.terrain[terrain] || C.terrain.plains; }
+  function terrainDef(terrain) {
+    const T = IA.sim.terrain;
+    if (T) return { width: T.width(terrain), defenseBonus: T.defenseBonus(terrain), label: T.label(terrain) };
+    const d = (C.terrain && (C.terrain[terrain] || C.terrain.plains)) || { width: 24, defenseBonus: 0 };
+    return d;
+  }
   function pushLog(S, entry) {
     if (!Array.isArray(S.log)) return;
     S.log.push(entry);
@@ -86,14 +91,12 @@
     country.atWar = false;
     country.divisions = [];
     if (country.training && Array.isArray(country.training.queue)) country.training.queue = [];
-    for (const army of country.armies || []) { army.front = null; army.plan = null; }
     country.manpower = 0;
     country.manpowerMax = 0;
     if (conqueror) {
       for (const p of S.provinces) if (p.controller === countryId) p.controller = conqueror.id;
     }
     reassignTrainingTargets(S);
-    refreshFronts(S);
     cleanupInvalidOrders(S);
     if (Array.isArray(S.battles)) {
       S.battles = S.battles.filter(b => b.attackerCountryId !== countryId && b.defenderCountryId !== countryId);
@@ -112,40 +115,8 @@
     return ev;
   }
 
-  function refreshFronts(S) {
-    if (!S || !Array.isArray(S.countries)) return;
-    const byId = new Map(S.provinces.map(p => [p.id, p]));
-    for (const country of S.countries) {
-      if (!Array.isArray(country.armies)) continue;
-      for (const army of country.armies) {
-        if (!army.front) continue;
-        const enemyId = army.front.enemyCountryId;
-        const border = operations.frontProvinces(S, country.id, enemyId);
-        if (!border.length) {
-          army.front = null;
-          if (army.plan) {
-            operations.clearPlanOrders(country, army);
-            army.plan = null;
-          }
-          continue;
-        }
-        army.front.provinceIds = border;
-        if (army.plan) {
-          const borderSet = new Set(border);
-          const valid = army.plan.targetProvinceIds.filter(id => {
-            const p = byId.get(id);
-            return p && p.controller === enemyId && (p.adjacent || []).some(nb => borderSet.has(nb));
-          });
-          if (!valid.length) {
-            operations.clearPlanOrders(country, army);
-            army.plan = null;
-          } else if (valid.length !== army.plan.targetProvinceIds.length) {
-            army.plan.targetProvinceIds = valid;
-          }
-        }
-      }
-    }
-  }
+  // 直接指挥版本不再维护前线/计划；保留空函数以兼容旧调用点
+  function refreshFronts() {}
 
   /* ── 编制/宽度/伤害 ─────────────────────────────────────────── */
   function selectActive(country, divs, widthCap) {
@@ -164,14 +135,18 @@
   }
   function sideProfile(country, entries, isDefender, province) {
     const terrain = terrainDef(province.terrain);
+    const T = IA.sim.terrain;
     const mods = politics.combinedModifiers(country);
     const fortBonus = (province.fort || 0) * C.fortDefenseBonus * (1 + (mods.entrenchmentBonus || 0));
     const defenseMult = isDefender ? (1 + terrain.defenseBonus + fortBonus) : 1;
     let rawAttack = 0, defenseValue = 0, maxArmor = 0, maxPiercing = 0, width = 0;
     for (const e of entries) {
       const st = e.status.stats;
-      rawAttack += (st.softAttack * C.softAttackWeight + st.hardAttack * C.hardAttackWeight) * e.status.fill;
-      defenseValue += (isDefender ? st.defense : st.breakthrough) * defenseMult;
+      const group = T && e.division ? T.unitGroup(country, e.division) : 'infantry';
+      const atkMod = T ? T.attackMod(province.terrain, group) : 0;
+      const defMod = T && isDefender ? T.defenseMod(province.terrain, group) : 0;
+      rawAttack += (st.softAttack * C.softAttackWeight + st.hardAttack * C.hardAttackWeight) * e.status.fill * (1 + atkMod);
+      defenseValue += (isDefender ? st.defense * (1 + defMod) : st.breakthrough) * defenseMult;
       maxArmor = Math.max(maxArmor, st.armor);
       maxPiercing = Math.max(maxPiercing, st.piercing);
       width += e.width;
@@ -396,6 +371,10 @@
     // combat round
     const attProfile = sideProfile(attacker, attSel.active, false, province);
     const defProfile = sideProfile(defender, defSel.active, true, province);
+    const Tmod = IA.sim.terrain;
+    const crossRiver = !!(Tmod && attDivs.some(d => Tmod.hasRiver(S, d.provinceId, province.id)));
+    if (crossRiver) attProfile.rawAttack *= Tmod.RIVER.attackMult;
+    battle.riverAssault = crossRiver;
     const attArmorAdv = attProfile.maxArmor > defProfile.maxPiercing && attProfile.maxPiercing > defProfile.maxArmor;
     const defArmorAdv = defProfile.maxArmor > attProfile.maxPiercing && defProfile.maxPiercing > attProfile.maxArmor;
     const supplyMod = IA.sim.supply || null;
@@ -470,10 +449,11 @@
           captureProvince(S, target, country, d, 'undefended', events);
           continue;
         }
+        const riverAssault = !!(IA.sim.terrain && IA.sim.terrain.hasRiver(S, d.provinceId, target.id));
         const battle = {
           id: 'b' + S.nextBattleId++, provinceId: target.id,
           attackerCountryId: country.id, defenderCountryId: defCountry.id,
-          startedClock: S.clock, hours: 0, width: terrainDef(target.terrain).width,
+          startedClock: S.clock, hours: 0, width: terrainDef(target.terrain).width, riverAssault,
           attackerDivisions: [], defenderDivisions: [],
           attackerCasualties: 0, defenderCasualties: 0, attackerEquipmentLost: 0, defenderEquipmentLost: 0
         };
@@ -485,7 +465,7 @@
           type: 'battle.started', clock: S.clock, day, battleId: battle.id,
           provinceId: target.id, provinceName: target.name,
           attackerCountryId: country.id, defenderCountryId: defCountry.id,
-          terrain: target.terrain, width: battle.width,
+          terrain: target.terrain, terrainLabel: terrainDef(target.terrain).label, width: battle.width, riverAssault,
           attackerDivisions: battle.attackerDivisions.slice(), defenderDivisions: battle.defenderDivisions.slice(),
           startedClock: S.clock
         });

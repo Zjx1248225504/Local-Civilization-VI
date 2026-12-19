@@ -13,9 +13,9 @@ const html = read('index.html');
 const scripts = [...html.matchAll(/<script\s+defer\s+src="([^"]+)"><\/script>/g)].map(m => m[1]);
 assert.deepEqual(scripts, [
   'src/core/namespace.js', 'data/presets.js', 'data/names.js', 'data/rules.js', 'data/world-fixture.js',
-  'src/core/rng.js', 'src/sim/worldgen.js', 'src/sim/politics.js', 'src/sim/resources.js', 'src/sim/research.js',
-  'src/sim/construction.js', 'src/sim/production.js', 'src/sim/recruitment.js', 'src/sim/operations.js', 'src/sim/combat.js', 'src/sim/supply.js', 'src/sim/events.js', 'src/sim/ai.js', 'src/sim/victory.js', 'src/sim/state.js', 'src/sim/tick.js', 'src/sim/commands.js', 'src/core/save.js',
-  'src/render/camera.js', 'src/render/picking.js', 'src/render/basemap.js', 'src/render/map2d.js', 'src/ui/shell.js'
+  'src/core/rng.js', 'src/sim/worldgen.js', 'src/sim/terrain.js', 'src/sim/politics.js', 'src/sim/resources.js', 'src/sim/research.js',
+  'src/sim/construction.js', 'src/sim/production.js', 'src/sim/recruitment.js', 'src/sim/operations.js', 'src/sim/combat.js', 'src/sim/supply.js', 'src/sim/events.js', 'src/sim/ai.js', 'src/sim/victory.js', 'src/sim/state.js', 'src/sim/tick.js', 'src/sim/commands.js', 'src/sim/advisor.js', 'src/core/save.js',
+  'src/render/camera.js', 'src/render/picking.js', 'src/render/basemap.js', 'src/render/ocean.js', 'src/render/units25d.js', 'src/render/map2d.js', 'src/ui/shell.js'
 ], 'script order in index.html');
 for (const rel of scripts) assert.ok(fs.existsSync(path.join(root, rel)), 'missing script ' + rel);
 

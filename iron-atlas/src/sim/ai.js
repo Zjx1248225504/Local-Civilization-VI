@@ -172,30 +172,9 @@
     if (!enemies.length) return;
     const enemyIds = new Set(enemies.map(e => e.id));
     const byId = new Map(S.provinces.map(p => [p.id, p]));
-    // 1) army fronts / offensive lines / plan start
-    const neighbors = operations.neighboringCountries(S, country.id).filter(nb => enemyIds.has(nb.countryId));
-    const targetEnemy = neighbors.length ? neighbors.sort((a, b) => String(a.countryId).localeCompare(String(b.countryId), 'en'))[0].countryId : (enemies[0] ? enemies[0].id : null);
-    if (targetEnemy) {
-      for (const army of country.armies || []) {
-        if (!army.front || army.front.enemyCountryId !== targetEnemy) {
-          tryCmd(S, country, day, 'army.setFront', { type: 'army.setFront', countryId: country.id, armyId: army.id, enemyCountryId: targetEnemy });
-        }
-        const frontIds = army.front && army.front.enemyCountryId === targetEnemy ? army.front.provinceIds : [];
-        const frontSet = new Set(frontIds);
-        const targets = S.provinces
-          .filter(p => p.controller === targetEnemy && (p.adjacent || []).some(nb => frontSet.has(nb)))
-          .sort((a, b) => String(a.id).localeCompare(String(b.id), 'en', { numeric: true }))
-          .slice(0, rules.operations.maxTargetsPerLine)
-          .map(p => p.id);
-        if (targets.length && (!army.plan || !Array.isArray(army.plan.targetProvinceIds) || !army.plan.targetProvinceIds.length || army.plan.targetProvinceIds.some(id => !targets.includes(id)))) {
-          tryCmd(S, country, day, 'army.setOffensiveLine', { type: 'army.setOffensiveLine', countryId: country.id, armyId: army.id, targetProvinceIds: targets });
-        }
-        if (army.plan && army.plan.status !== 'executing' && army.plan.readiness >= rules.operations.executeThreshold) {
-          tryCmd(S, country, day, 'army.startPlan', { type: 'army.startPlan', countryId: country.id, armyId: army.id });
-        }
-      }
-    }
-    // 2) direct attacks for adjacent idle divisions
+    // 直接指挥：相邻敌省就进攻；否则走到最近的己方边境省区，等待次日继续推进。
+    const frontier = S.provinces.filter(p => p.controller === country.id
+      && (p.adjacent || []).some(id => { const nb = byId.get(id); return nb && enemyIds.has(nb.controller); }));
     for (const d of country.divisions || []) {
       if (!(d.org > 0) || !(d.manpower > 0) || d.order) continue;
       if (d.org < (rules.ai.minAttackOrg || 25)) continue;
@@ -211,8 +190,19 @@
           const cb = db.filter(x => x.provinceId === b.id).length;
           return (ca - cb) || (b.capital ? 1 : 0) - (a.capital ? 1 : 0) || String(a.id).localeCompare(String(b.id), 'en', { numeric: true });
         });
-      if (!adjEnemy.length) continue;
-      tryCmd(S, country, day, 'division.attack', { type: 'division.attack', countryId: country.id, divisionId: d.id, targetProvinceId: adjEnemy[0].id });
+      if (adjEnemy.length) {
+        tryCmd(S, country, day, 'division.attack', { type: 'division.attack', countryId: country.id, divisionId: d.id, targetProvinceId: adjEnemy[0].id });
+        continue;
+      }
+      let best = null, bestLen = Infinity;
+      for (const fp of frontier) {
+        if (fp.id === d.provinceId) { best = { target: fp.id, path: [] }; bestLen = 0; break; }
+        const path = operations.findPath(S, country.id, d.provinceId, fp.id);
+        if (path && path.length && path.length < bestLen) { best = { target: fp.id, path }; bestLen = path.length; }
+      }
+      if (best && best.path.length) {
+        tryCmd(S, country, day, 'division.move', { type: 'division.move', countryId: country.id, divisionId: d.id, targetProvinceId: best.target });
+      }
     }
   }
 

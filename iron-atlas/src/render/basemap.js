@@ -6,14 +6,17 @@
   if (!IA || !IA.render) return;
 
   const C = Object.freeze({
-    sea0: '#080909', sea1: '#0f100f', sea2: '#151514',
+    sea0: '#070d0f', sea1: '#0d191b', sea2: '#142426',
     ink: '#090908', cream: '#efe2ca', paper: '#d6c8a8', red: '#b3382a', redHot: '#d34a36',
     muted: '#a99c86', neutral: '#5e5a50', cyan: '#5bdbea', amber: '#ffae53'
   });
   const TERRAIN = Object.freeze({
-    plains: '#d9caa9', forest: '#a99b79', hills: '#b99f7c', mountain: '#8e7c62'
+    plains: '#d9caa9', grassland: '#c9bd8d', forest: '#a3a37f', dense_forest: '#7f8a6b',
+    hills: '#b99f7c', mountain: '#8e7c62', marsh: '#93967d', desert: '#dfc795', tundra: '#c3c4ba'
   });
-  const SHADE = Object.freeze({ plains: 0, forest: 0.10, hills: 0.07, mountain: 0.24 });
+  const SHADE = Object.freeze({
+    plains: 0, grassland: 0.015, forest: 0.10, dense_forest: 0.19, hills: 0.07, mountain: 0.24, marsh: 0.06, desert: 0.02, tundra: 0.05
+  });
 
 
   function polyPath(ctx, poly) {
@@ -176,24 +179,137 @@
     ctx.restore();
   }
 
+  function prand(p, salt) {
+    const x = Math.sin((p.cx || 0) * 12.9898 + (p.cy || 0) * 78.233 + salt * 37.719) * 43758.5453;
+    return x - Math.floor(x);
+  }
+  function paintTerrainTexture(ctx, mode, p) {
+    const terrain = p.terrain || 'plains';
+    const strong = mode === 'terrain';
+    if (mode === 'supply') return;
+    const xs = p.poly.map(pt => pt[0]), ys = p.poly.map(pt => pt[1]);
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+    const w = maxX - minX, h = maxY - minY;
+    ctx.save();
+    polyPath(ctx, p.poly); ctx.clip();
+    ctx.lineCap = 'round';
+    const alpha = strong ? 1 : 0.55;
+    if (terrain === 'forest' || terrain === 'dense_forest') {
+      const n = Math.max(5, Math.floor(w * h / (terrain === 'dense_forest' ? 2100 : 3300)));
+      const color = terrain === 'dense_forest' ? 'rgba(39,53,37,' + (strong ? 0.42 : 0.30) + ')' : 'rgba(54,66,44,' + (strong ? 0.32 : 0.22) + ')';
+      ctx.fillStyle = color;
+      for (let i = 0; i < n; i++) {
+        const x = minX + prand(p, i * 3 + 1) * w, y = minY + prand(p, i * 3 + 2) * h;
+        const r = (terrain === 'dense_forest' ? 4.6 : 3.8) * (0.7 + prand(p, i * 3 + 3) * 0.5);
+        ctx.beginPath(); ctx.moveTo(x, y - r * 1.3); ctx.lineTo(x - r, y + r * 0.55); ctx.lineTo(x + r, y + r * 0.55); ctx.closePath(); ctx.fill();
+        if (terrain === 'dense_forest') { ctx.beginPath(); ctx.moveTo(x, y - r * 1.8); ctx.lineTo(x - r * 0.72, y - r * 0.15); ctx.lineTo(x + r * 0.72, y - r * 0.15); ctx.closePath(); ctx.fill(); }
+      }
+    } else if (terrain === 'grassland') {
+      ctx.strokeStyle = 'rgba(74,83,48,' + (strong ? 0.34 : 0.2) + ')'; ctx.lineWidth = 1;
+      for (let i = 0; i < 16; i++) {
+        const x = minX + prand(p, i * 2 + 11) * w, y = minY + prand(p, i * 2 + 12) * h;
+        ctx.beginPath(); ctx.moveTo(x - 2.5, y + 2); ctx.lineTo(x, y - 3); ctx.lineTo(x + 2.5, y + 1.4); ctx.stroke();
+      }
+    } else if (terrain === 'plains') {
+      ctx.strokeStyle = 'rgba(112,95,60,' + (strong ? 0.18 : 0.11) + ')'; ctx.lineWidth = 1;
+      for (let i = 4; i < Math.min(w, h); i += 10) {
+        ctx.beginPath(); ctx.moveTo(minX + i, minY + 3); ctx.lineTo(minX + i - 9, minY + 23); ctx.stroke();
+      }
+    } else if (terrain === 'hills') {
+      ctx.strokeStyle = 'rgba(89,67,42,' + (strong ? 0.38 : 0.24) + ')'; ctx.lineWidth = 1.2;
+      for (let i = 0; i < 6; i++) {
+        const x = minX + prand(p, i * 5 + 21) * w, y = minY + prand(p, i * 5 + 22) * h;
+        ctx.beginPath(); ctx.arc(x, y + 10, 11 + prand(p, i * 5 + 23) * 7, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+      }
+      for (const k of [0.5]) hatch(ctx, p, 'rgba(60,45,28,.55)', 20, strong ? 0.15 : 0.08, 1);
+    } else if (terrain === 'mountain') {
+      hatch(ctx, p, '#0a0a09', 8, strong ? 0.26 : 0.18, 1.25);
+      ctx.strokeStyle = 'rgba(35,27,20,' + (strong ? 0.44 : 0.28) + ')'; ctx.lineWidth = 1.5;
+      for (let i = 0; i < 4; i++) {
+        const x = minX + prand(p, i * 7 + 31) * w, y = minY + prand(p, i * 7 + 32) * h;
+        ctx.beginPath(); ctx.moveTo(x - 10, y + 7); ctx.lineTo(x, y - 8); ctx.lineTo(x + 10, y + 7); ctx.stroke();
+      }
+    } else if (terrain === 'marsh') {
+      ctx.fillStyle = 'rgba(54,86,88,' + (strong ? 0.42 : 0.25) + ')';
+      ctx.strokeStyle = 'rgba(48,66,48,' + (strong ? 0.52 : 0.3) + ')'; ctx.lineWidth = 1;
+      for (let i = 0; i < 7; i++) {
+        const x = minX + prand(p, i * 4 + 41) * w, y = minY + prand(p, i * 4 + 42) * h;
+        ctx.beginPath(); ctx.ellipse(x, y, 8 + prand(p, i * 4 + 43) * 8, 3 + prand(p, i * 4 + 44) * 3, -0.2, 0, Math.PI * 2); ctx.fill();
+      }
+      for (let i = 0; i < 10; i++) {
+        const x = minX + prand(p, i * 2 + 61) * w, y = minY + prand(p, i * 2 + 62) * h;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 2, y - 7); ctx.moveTo(x, y); ctx.lineTo(x + 2, y - 8); ctx.stroke();
+      }
+    } else if (terrain === 'desert') {
+      ctx.strokeStyle = 'rgba(150,111,55,' + (strong ? 0.38 : 0.22) + ')'; ctx.lineWidth = 1.2;
+      for (let i = 0; i < 7; i++) {
+        const x = minX + prand(p, i * 6 + 51) * w, y = minY + prand(p, i * 6 + 52) * h;
+        ctx.beginPath(); ctx.arc(x, y + 12, 22, Math.PI * 1.18, Math.PI * 1.82); ctx.stroke();
+      }
+    } else if (terrain === 'tundra') {
+      ctx.fillStyle = 'rgba(240,244,235,' + (strong ? 0.5 : 0.28) + ')';
+      ctx.strokeStyle = 'rgba(93,99,94,' + (strong ? 0.36 : 0.22) + ')'; ctx.lineWidth = 1;
+      for (let i = 0; i < 16; i++) {
+        const x = minX + prand(p, i * 3 + 71) * w, y = minY + prand(p, i * 3 + 72) * h;
+        ctx.beginPath(); ctx.arc(x, y, 1.2 + prand(p, i * 3 + 73) * 1.2, 0, Math.PI * 2); ctx.fill();
+      }
+      for (let i = 0; i < 5; i++) {
+        const x = minX + prand(p, i * 3 + 91) * w, y = minY + prand(p, i * 3 + 92) * h;
+        ctx.beginPath(); ctx.moveTo(x - 3, y); ctx.lineTo(x + 3, y); ctx.moveTo(x, y - 3); ctx.lineTo(x, y + 3); ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = alpha;
+    ctx.restore();
+  }
+  function paintHydroStatic(ctx, mode, fixture) {
+    const hydro = fixture && fixture.hydro;
+    if (!hydro) return;
+    // 湖泊：省内低洼水面
+    for (const l of hydro.lakes || []) {
+      if (!l || !Array.isArray(l.poly) || l.poly.length < 3) continue;
+      ctx.save();
+      polyPath(ctx, l.poly);
+      ctx.fillStyle = mode === 'supply' ? '#16282d' : '#31484b';
+      ctx.fill();
+      ctx.strokeStyle = mode === 'supply' ? '#5bdbea' : '#d9d2b9';
+      ctx.globalAlpha = 0.68; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.globalAlpha = 0.42; ctx.strokeStyle = '#a9ccd0'; ctx.lineWidth = 1;
+      const cx = l.cx || l.poly.reduce((s, pt) => s + pt[0], 0) / l.poly.length;
+      const cy = l.cy || l.poly.reduce((s, pt) => s + pt[1], 0) / l.poly.length;
+      ctx.beginPath(); ctx.moveTo(cx - 5, cy - 1); ctx.lineTo(cx + 4, cy - 1); ctx.moveTo(cx - 2, cy + 3); ctx.lineTo(cx + 3, cy + 3); ctx.stroke();
+      ctx.restore();
+    }
+    // 河流：沿省界公共边
+    for (const r of hydro.rivers || []) {
+      if (!r || !Array.isArray(r.pts) || r.pts.length < 2) continue;
+      ctx.save();
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(10,20,22,.9)'; ctx.lineWidth = (r.width || 2.6) + 2.8;
+      seg(ctx, r.pts[0], r.pts[1]);
+      ctx.strokeStyle = mode === 'supply' ? 'rgba(91,219,234,.82)' : 'rgba(86,156,176,.98)';
+      ctx.lineWidth = (r.width || 2.6) + 0.4;
+      seg(ctx, r.pts[0], r.pts[1]);
+      ctx.strokeStyle = 'rgba(225,246,247,.62)'; ctx.lineWidth = 1;
+      seg(ctx, r.pts[0], r.pts[1]);
+      ctx.restore();
+    }
+  }
+
   function paintBase(ctx, mode, fixture) {
     const w = fixture.meta.world.w, h = fixture.meta.world.h;
     ctx.save();
     paintSea(ctx, w, h, mode);
     // 省区面
     for (const p of fixture.provinces) { polyPath(ctx, p.poly); provinceFill(ctx, mode, p, fixture); }
-    // 材质排线
-    if (mode !== 'supply' && !fixture.meta.lightTexture) {
-      for (const p of fixture.provinces) {
-        if (p.terrain === 'mountain') hatch(ctx, p, '#0a0a09', 8, mode === 'terrain' ? 0.24 : 0.3, 1.25);
-        else if (p.terrain === 'forest') hatch(ctx, p, mode === 'terrain' ? '#403a2d' : '#0a0a09', 11, mode === 'terrain' ? 0.16 : 0.12, 1);
-      }
-    }
+    // 九类地形程序化纹理（随底图缓存；控制/补给模式降低对比度）
+    for (const p of fixture.provinces) paintTerrainTexture(ctx, mode, p);
     paintSupply(ctx, mode, fixture);
     // 省界
     ctx.save(); ctx.strokeStyle = 'rgba(9,9,8,.9)'; ctx.lineWidth = 1.35; ctx.lineJoin = 'round';
     for (const p of fixture.provinces) { polyPath(ctx, p.poly); ctx.stroke(); }
     ctx.restore();
+    // 河湖绘制在省界之上，保证河流走向与省内湖面清晰可辨
+    paintHydroStatic(ctx, mode, fixture);
     // 海岸：粗黑描边 + 米白线 + 红色微光
     if (fixture.coast && fixture.coast.length) {
       ctx.save(); ctx.lineCap = 'round';

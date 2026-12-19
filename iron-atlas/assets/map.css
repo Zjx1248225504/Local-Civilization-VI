@@ -75,4 +75,39 @@
 .map-tooltip b { display: block; margin-bottom: 1px; color: #fff3dd; font-size: 12px; }
 .map-tooltip small { display: block; color: #a99c86; font-size: 9.5px; }
 
+/* 顾问与上手引导卡 */
+.guide-card {
+  position: fixed; z-index: 41; left: calc(var(--ia-nav-w) + 14px); top: calc(var(--ia-topbar-h) + 14px);
+  width: 286px; max-height: calc(100vh - var(--ia-topbar-h) - var(--ia-command-h) - 36px); overflow: auto;
+  padding: 12px 12px 10px; color: #f1e6cf; background: rgba(10, 12, 11, .95);
+  border: 1px solid rgba(240, 227, 202, .32); border-left: 3px solid var(--ia-signal);
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, .55); font: 500 11.5px/1.55 var(--ia-font-sans);
+}
+.guide-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.guide-head .eyebrow { display: block; color: #b9ab94; font: 600 8.5px/1.2 var(--ia-font-mono); letter-spacing: .1em; }
+.guide-head b { display: block; margin-top: 3px; color: #fff0d8; font: 700 14px/1.3 var(--ia-font-sans); }
+.guide-text { margin: 0 0 9px; color: #cfc1aa; font-size: 11px; line-height: 1.55; }
+.guide-actions { display: flex; flex-direction: column; gap: 6px; }
+.guide-act {
+  appearance: none; width: 100%; text-align: left; padding: 7px 9px; color: #1c1711; background: #e8dcc3;
+  border: 1px solid #c7b89b; cursor: pointer; box-shadow: 2px 2px 0 rgba(0, 0, 0, .35);
+}
+.guide-act:hover { background: #fff0d8; }
+.guide-act b { display: block; color: #1c1711; font: 700 11.5px/1.35 var(--ia-font-sans); }
+.guide-act small { display: block; margin-top: 2px; color: #5f5547; font-size: 9.5px; line-height: 1.4; }
+.guide-act .guide-go { display: inline-block; margin-top: 4px; color: #8c2a21; font: 700 9.5px/1.2 var(--ia-font-mono); letter-spacing: .04em; }
+.guide-progress { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 9px; padding-top: 8px; border-top: 1px dashed rgba(240, 227, 202, .2); }
+.guide-step { display: inline-flex; align-items: center; gap: 4px; color: #9f927d; font-size: 9px; }
+.guide-step i { width: 7px; height: 7px; border: 1px solid #8e8270; display: inline-block; }
+.guide-step.is-done { color: #78cdb1; }
+.guide-step.is-done i { background: #78cdb1; border-color: #78cdb1; }
+.guide-step.is-cur { color: #f5e9d3; }
+.guide-step.is-cur i { border-color: var(--ia-glow-cyan); box-shadow: 0 0 5px rgba(91, 219, 234, .6); }
+.guide-brief { margin-top: 8px; padding: 8px; color: #d8cbb2; background: rgba(240, 227, 202, .07); border-left: 2px solid var(--ia-glow-cyan); font-size: 10px; line-height: 1.55; }
+.guide-brief b { display: block; margin-bottom: 3px; color: #fff0d8; font-size: 11px; }
+/* 顾问卡展开时，省区卡右移避免遮挡 */
+#guideCard:not([hidden]) ~ .province-card { left: calc(var(--ia-nav-w) + 312px); }
+.link-btn { appearance: none; padding: 0; color: inherit; background: none; border: 0; border-bottom: 1px dotted rgba(240, 227, 202, .45); font: inherit; cursor: pointer; text-align: left; }
+.link-btn:hover { color: var(--ia-glow-cyan); }
+
 @media (max-width: 1180px) { .mode-legend { display: none; } }

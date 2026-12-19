@@ -12,7 +12,7 @@ const html = read('index.html');
 
 // 1. Load pure data/generator modules in a DOM-free VM (same order as index.html, before render/ui).
 const files = [
-  'src/core/namespace.js', 'data/presets.js', 'data/names.js', 'data/world-fixture.js', 'src/sim/worldgen.js',
+  'src/core/namespace.js', 'data/presets.js', 'data/names.js', 'data/world-fixture.js', 'src/sim/worldgen.js', 'src/sim/terrain.js',
   'src/render/camera.js', 'src/render/picking.js'
 ];
 const context = { window: {} };

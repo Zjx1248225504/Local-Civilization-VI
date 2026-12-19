@@ -14,7 +14,7 @@ const html = read('index.html');
 
 const files = [
   'src/core/namespace.js', 'data/presets.js', 'data/names.js', 'data/rules.js', 'data/world-fixture.js',
-  'src/core/rng.js', 'src/sim/worldgen.js', 'src/sim/politics.js', 'src/sim/resources.js', 'src/sim/research.js',
+  'src/core/rng.js', 'src/sim/worldgen.js', 'src/sim/terrain.js', 'src/sim/politics.js', 'src/sim/resources.js', 'src/sim/research.js',
   'src/sim/construction.js', 'src/sim/production.js', 'src/sim/recruitment.js', 'src/sim/operations.js',
   'src/sim/combat.js', 'src/sim/supply.js', 'src/sim/events.js', 'src/sim/ai.js', 'src/sim/victory.js', 'src/sim/state.js', 'src/sim/tick.js', 'src/sim/commands.js'
 ];
@@ -58,13 +58,14 @@ assert.equal(SP.hubCapacity, 28);
 assert.equal(SP.distanceDecay, 0.92);
 assert.equal(SP.maxDistance, 18);
 assert.equal(SP.railFactor, 0.5);
-assert.deepEqual({ ...SP.terrainCost }, { plains: 1, forest: 1.25, hills: 1.5, mountain: 2 });
+assert.equal(rules.terrain.types.marsh.supplyCost, 1.15);
+assert.equal(rules.terrain.types.desert.supplyCost, 1.25);
 assert.equal(SP.infraSupplyBonus, 0.04);
 assert.equal(SP.minEdgeFactor, 0.5);
 assert.equal(SP.combatFloor, 0.35);
 assert.equal(SP.attritionPerDay, 0.02);
-assert.equal(SP.planBlockRatio, 0.3);
-for (const k of ['refresh', 'tickHour', 'entryFor', 'ratioOf', 'combatFactorFromRatio', 'combatFactorForProvince', 'combatFactorForDivision', 'averageCombatFactor', 'forDivision', 'armyRatio', 'countrySupply', 'provinceSupply', 'supplyFactorForPlan', 'demandForDivision', 'statusLabel']) {
+assert.equal(SP.planBlockRatio, undefined);
+for (const k of ['refresh', 'tickHour', 'entryFor', 'ratioOf', 'combatFactorFromRatio', 'combatFactorForProvince', 'combatFactorForDivision', 'averageCombatFactor', 'forDivision', 'armyRatio', 'countrySupply', 'provinceSupply', 'demandForDivision', 'statusLabel']) {
   assert.equal(typeof supply[k], 'function', 'supply API ' + k);
 }
 assert.equal(supply.combatFactorFromRatio(1), 1);
@@ -284,7 +285,7 @@ function isolateProvince(S, P, countryId) {
   assert.equal(e.status, 'shortage', 'demand > capacity => shortage');
   assert.ok(e.ratio > 0 && e.ratio < 1, 'shortage ratio between 0 and 1');
   approx(e.ratio, clamp(e.capacity / e.demand, 0, 1), 1e-4);
-  approx(e.demand, many.length * supply.demandForDivision(me, many[0]), 1e-3);
+  approx(e.demand, many.length * supply.demandForDivision(me, many[0], P, S), 1e-3);
   const r = e.ratio;
   const manBefore = many[0].manpower;
   const orgBefore = many[0].org;
