@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>Iron Atlas · 铁境风云 — 阶段 B4 军工生产与装备库存（铁幕夜哨）</title>
+  <title>Iron Atlas · 铁境风云 — 阶段 B5 师模板、征兵与部署（铁幕夜哨）</title>
   <link rel="stylesheet" href="assets/tokens.css">
   <link rel="stylesheet" href="assets/base.css">
   <link rel="stylesheet" href="assets/layout.css">
@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="assets/panels.css">
   <link rel="stylesheet" href="assets/preview.css">
 </head>
-<body class="ia-app is-menu-open" data-prototype="b4" data-style="iron-nightwatch">
+<body class="ia-app is-menu-open" data-prototype="b5" data-style="iron-nightwatch">
   <a class="skip-link" href="#map">跳至地图操作</a>
   <canvas id="map" class="map-canvas" tabindex="0" aria-label="省区地图：悬停查看省区，点击选中；拖动平移，滚轮缩放（样例战区或 B1 生成世界）"></canvas>
   <div class="map-halftone" aria-hidden="true"></div>
@@ -23,7 +23,7 @@
   <section class="start" id="startMenu" aria-label="主菜单">
     <div class="start-inner">
       <div class="start-copy">
-        <p class="start-kicker">EXTRA · 战时态势公报 <span>//</span> P4 / B4 · 军工生产与装备</p>
+        <p class="start-kicker">EXTRA · 战时态势公报 <span>//</span> P3 / B5 · 师模板、征兵与部署</p>
         <h1 class="start-title" aria-label="铁境风云 Iron Atlas">
           <span class="start-en" aria-hidden="true">IRON<br>ATLAS</span>
           <span class="start-cn" aria-hidden="true"><b>铁境</b><b>风云</b></span>
@@ -36,7 +36,7 @@
           <span class="start-num">00</span><span class="start-txt"><b>返回当前战役</b><small id="continueDesc"></small></span><span class="start-go" aria-hidden="true">→</span>
         </button>
         <button class="start-item" type="button" data-action="open-world">
-          <span class="start-num">01</span><span class="start-txt"><b>开始新战役</b><small>设定四档规模/势力/种子 → 预览选势力 → B4 时钟、政治、科研、建造与军工</small></span><span class="start-go" aria-hidden="true">→</span>
+          <span class="start-num">01</span><span class="start-txt"><b>开始新战役</b><small>设定四档规模/势力/种子 → 预览选势力 → B5 时钟、政治、科研、建造、军工与征兵</small></span><span class="start-go" aria-hidden="true">→</span>
         </button>
         <button class="start-item" type="button" data-action="enter-map">
           <span class="start-num">02</span><span class="start-txt"><b>进入样例战区</b><small>阶段 A 夹具演示（16 省区，不含正式规则）</small></span><span class="start-go" aria-hidden="true">→</span>
@@ -45,12 +45,12 @@
           <span class="start-num">03</span><span class="start-txt"><b>显示设置</b><small>减少动态 / 紧凑界面 / 高对比文字</small></span><span class="start-go" aria-hidden="true">→</span>
         </button>
         <button class="start-item" type="button" data-action="open-help">
-          <span class="start-num">04</span><span class="start-txt"><b>操作与说明</b><small>快捷键、B4 时钟/政治/科研/建造/军工规则与验收路径</small></span><span class="start-go" aria-hidden="true">→</span>
+          <span class="start-num">04</span><span class="start-txt"><b>操作与说明</b><small>快捷键、B5 时钟/政治/科研/建造/军工/征兵规则与验收路径</small></span><span class="start-go" aria-hidden="true">→</span>
         </button>
       </nav>
       <div class="start-foot">
         <span>IRON ATLAS // 铁境风云</span>
-        <span>P3 / 阶段 B4 · 世界生成 + 时钟/政治/法案 + 科研/建造/资源 + 军工生产与装备（后续规则 B5 起）</span>
+        <span>P3 / 阶段 B5 · 世界生成 + 时钟/政治/法案 + 科研/建造/资源 + 军工生产 + 师模板/征兵/部署（后续规则 B6 起）</span>
       </div>
     </div>
   </section>
@@ -101,9 +101,9 @@
         <div class="res res-stock" title="稀有金属库存"><span>稀有</span><b id="hudRare">140</b><small>+3</small></div>
       </div>
       <div class="tb-actions">
-        <button type="button" data-action="open-world" title="世界设定（B4 生成）">世界</button>
+        <button type="button" data-action="open-world" title="世界设定（B5 生成）">世界</button>
         <button type="button" data-action="open-settings" title="显示设置">设置</button>
-        <button type="button" data-action="open-help" title="操作与 B4 说明" aria-label="帮助">?</button>
+        <button type="button" data-action="open-help" title="操作与 B5 说明" aria-label="帮助">?</button>
       </div>
     </header>
 
@@ -115,7 +115,7 @@
       <button class="rail-btn" type="button" data-panel="logistics" aria-controls="drawer" aria-expanded="false"><span class="rail-glyph">勤</span><span class="rail-label">后勤</span></button>
       <button class="rail-btn" type="button" data-panel="diplomacy" aria-controls="drawer" aria-expanded="false"><span class="rail-glyph">交</span><span class="rail-label">外交</span></button>
       <button class="rail-btn" type="button" data-panel="save" aria-controls="drawer" aria-expanded="false"><span class="rail-glyph">档</span><span class="rail-label">存档</span></button>
-      <span class="rail-foot" aria-hidden="true">STAGE<br>B4</span>
+      <span class="rail-foot" aria-hidden="true">STAGE<br>B5</span>
     </nav>
 
     <aside class="outliner" id="outliner" aria-label="战区与部队">
@@ -138,7 +138,7 @@
         <button class="drawer-close" type="button" data-close-drawer aria-label="关闭面板">×</button>
       </header>
       <div class="drawer-body" id="drawerBody"></div>
-      <footer class="drawer-foot"><span>阶段 B4 · 生成世界</span><span>样例面板占位 · 规则按后续阶段接入</span></footer>
+      <footer class="drawer-foot"><span>阶段 B5 · 生成世界</span><span>样例面板占位 · 规则按后续阶段接入</span></footer>
     </section>
 
     <div class="map-modes" role="tablist" aria-label="地图模式">
@@ -212,6 +212,7 @@
   <script defer src="src/sim/research.js"></script>
   <script defer src="src/sim/construction.js"></script>
   <script defer src="src/sim/production.js"></script>
+  <script defer src="src/sim/recruitment.js"></script>
   <script defer src="src/sim/state.js"></script>
   <script defer src="src/sim/tick.js"></script>
   <script defer src="src/sim/commands.js"></script>

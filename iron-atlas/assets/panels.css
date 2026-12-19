@@ -184,3 +184,53 @@ details.tech-cat > summary span { color: #6a5f4d; font: 600 9px/1.3 var(--ia-fon
 .is-compact .prod-line { padding-top: 6px; padding-bottom: 6px; }
 .is-compact .prod-tabs { margin-bottom: 7px; }
 .is-compact .prod-line-actions { margin-top: 4px; }
+
+/* ── 阶段 B5：师模板、征兵与部署 ───────────────────────────────── */
+.tpl-card, .tpl-editor {
+  margin-bottom: 8px; padding: 8px 10px; background: rgba(255, 252, 244, .42);
+  border: 1.5px solid rgba(23, 19, 15, .24); border-left: 4px solid #17130f;
+}
+.tpl-editor { border-left-color: #b66b1f; background: rgba(255, 248, 232, .55); }
+.tpl-editor-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 8px; margin-bottom: 6px; padding-bottom: 5px; border-bottom: 1px dashed rgba(23, 19, 15, .24); }
+.tpl-editor-head b { color: #17130f; font-size: 12px; }
+.tpl-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 8px; margin-bottom: 4px; }
+.tpl-card-head b { color: #17130f; font-size: 12px; }
+.tpl-card-head .law-btn, .tpl-editor .law-btn { padding: 4px 8px; min-height: 0; font-size: 10px; white-space: nowrap; }
+.tpl-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0 4px; }
+.tpl-tags .p-tag { margin-left: 0; white-space: normal; line-height: 1.4; }
+.tpl-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px 5px; margin: 4px 0; }
+.tpl-stats > span { display: flex; flex-direction: column; gap: 1px; padding: 3px 5px; background: rgba(255, 252, 244, .5); border: 1px solid rgba(23, 19, 15, .16); }
+.tpl-stats small { color: #6a5f4d; font-size: 8.5px; line-height: 1.3; }
+.tpl-stats b { color: #17130f; font: 700 10.5px/1.25 var(--ia-font-mono); }
+.tpl-req { display: block; margin-top: 3px; color: #5c5141; font-size: 9.5px; line-height: 1.5; }
+.tpl-edit-sub { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 6px 0 2px; color: #4e4436; font-size: 10px; font-weight: 700; letter-spacing: .03em; }
+.tpl-edit-sub small { color: #6a5f4d; font-size: 9px; font-weight: 500; }
+.tpl-unit-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px dashed rgba(23, 19, 15, .16); }
+.tpl-unit-row:last-child { border-bottom: 0; }
+.tpl-unit-row > div:first-child { min-width: 0; }
+.tpl-unit-row b { display: block; color: #17130f; font-size: 10.5px; line-height: 1.35; }
+.tpl-unit-row small { display: block; color: #6a5f4d; font-size: 9px; line-height: 1.45; }
+.tpl-unit-ctl { display: flex; align-items: center; gap: 5px; }
+.tpl-unit-ctl b { min-width: 18px; text-align: center; color: #17130f; font: 700 11px/1 var(--ia-font-mono); }
+.tpl-unit-ctl .law-btn { width: 24px; padding: 3px 0; min-height: 0; font-size: 12px; line-height: 1; }
+.tpl-preview { margin-top: 7px; padding: 6px 8px; background: rgba(23, 19, 15, .05); border: 1px dashed rgba(23, 19, 15, .3); }
+.tpl-preview > b { display: block; color: #4e4436; font-size: 10px; margin-bottom: 2px; }
+.train-form { padding: 7px 8px; margin-bottom: 7px; background: rgba(255, 252, 244, .4); border: 1.5px solid rgba(23, 19, 15, .22); }
+.train-form-grid { display: grid; grid-template-columns: 1.5fr .7fr 1.2fr; gap: 6px 8px; }
+.train-form-grid label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.train-form-grid label > span { color: #4e4436; font-size: 9.5px; font-weight: 700; }
+.train-form .build-select { width: 100%; height: 28px; padding: 3px 6px; font-size: 10px; }
+.train-form .p-note { margin: 5px 0 2px; }
+.train-row { padding: 7px 8px; margin-bottom: 6px; background: rgba(255, 252, 244, .42); border: 1.5px solid rgba(23, 19, 15, .22); border-left: 4px solid #b66b1f; }
+.train-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 8px; margin-bottom: 3px; }
+.train-head b { color: #17130f; font-size: 11.5px; }
+.train-meta, .train-fill { display: block; margin-top: 2px; color: #5c5141; font-size: 9.5px; line-height: 1.5; }
+.train-fill { color: #4e4436; font-weight: 600; }
+.train-row .p-actions { margin-top: 4px; gap: 5px; }
+.div-row { padding: 7px 8px; margin-bottom: 6px; background: rgba(255, 252, 244, .42); border: 1.5px solid rgba(23, 19, 15, .22); border-left: 4px solid #1e8494; }
+.div-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin-bottom: 3px; }
+.div-head b { color: #17130f; font-size: 11.5px; line-height: 1.4; }
+.div-meta { display: block; margin-top: 2px; color: #5c5141; font-size: 9.5px; line-height: 1.5; }
+.div-row .p-actions { margin-top: 4px; gap: 6px; align-items: center; }
+.div-up-note { color: #6a5f4d; font-size: 9px; line-height: 1.45; }
+.is-compact .tpl-card, .is-compact .tpl-editor, .is-compact .train-row, .is-compact .div-row { padding-top: 6px; padding-bottom: 6px; }

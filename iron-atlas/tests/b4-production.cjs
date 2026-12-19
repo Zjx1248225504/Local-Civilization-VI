@@ -13,7 +13,7 @@ const html = read('index.html');
 const files = [
   'src/core/namespace.js', 'data/presets.js', 'data/names.js', 'data/rules.js', 'data/world-fixture.js',
   'src/core/rng.js', 'src/sim/worldgen.js', 'src/sim/politics.js', 'src/sim/resources.js', 'src/sim/research.js',
-  'src/sim/construction.js', 'src/sim/production.js', 'src/sim/state.js', 'src/sim/tick.js', 'src/sim/commands.js'
+  'src/sim/construction.js', 'src/sim/production.js', 'src/sim/recruitment.js', 'src/sim/state.js', 'src/sim/tick.js', 'src/sim/commands.js'
 ];
 const context = { window: {} };
 vm.createContext(context);
@@ -679,12 +679,12 @@ assert.equal(production.assignedTotal(me0), 0);
   const iTick = scripts.indexOf('src/sim/tick.js');
   const iCmd = scripts.indexOf('src/sim/commands.js');
   assert.ok(iProd > 0 && iState > iProd && iTick > iState && iCmd > iTick, 'production.js loaded between construction and state');
-  assert.ok(html.includes('data-prototype="b4"'), 'html marks B4 prototype');
+  assert.ok(/data-prototype="b[4-5]"/.test(html), 'html marks B4/B5 prototype');
   assert.ok(!html.includes('data-prototype="b3"'), 'old B3 prototype marker removed');
-  assert.ok(/STAGE<br>B4/.test(html), 'rail stage label B4');
-  assert.ok(html.includes('阶段 B4'), 'html carries B4 labels');
+  assert.ok(/STAGE<br>B[4-5]/.test(html), 'rail stage label B4/B5');
+  assert.ok(/阶段 B[4-5]/.test(html), 'html carries B4/B5 labels');
   const shellSrc = read('src/ui/shell.js');
-  assert.equal(IA.ui && shellSrc.includes("version: 'b4'"), true);
+  assert.equal(IA.ui && /version: 'b[45]'/.test(shellSrc), true);
   for (const token of ['production-tab', 'production-assign', 'renderMilitaryTab', 'data-prod-line', 'data-prod-resources', 'data-prod-stocks', 'production.forecast', 'production.assign']) {
     assert.ok(shellSrc.includes(token), 'shell B4 wiring token missing: ' + token);
   }

@@ -1,19 +1,23 @@
-/* Iron Atlas · 命令分发（规则层唯一入口；B2 政治/速度 + B3 科研/建造）
+/* Iron Atlas · 命令分发（规则层唯一入口；B2 政治/速度 + B3 科研/建造 + B4 军工 + B5 师模板/征兵）
  * dispatch(S, cmd) → { ok:true, events } 或 { ok:false, code, params }；失败不修改 S、不消费 RNG。
  * B2：law.enact、time.setSpeed
- * B3：research.start / research.cancel、construction.add / cancel / pause / resume / move */
+ * B3：research.start / research.cancel、construction.add / cancel / pause / resume / move
+ * B4：production.assign
+ * B5：template.save、training.enqueue / training.cancel、division.upgrade */
 (function (root) {
   'use strict';
   const IA = root.IronAtlas = root.IronAtlas || {};
   IA.sim = IA.sim || {};
-  if (!IA.sim.politics || !IA.sim.research || !IA.sim.construction || !IA.sim.production || !IA.data || !IA.data.rules) return;
+  if (!IA.sim.politics || !IA.sim.research || !IA.sim.construction || !IA.sim.production || !IA.sim.recruitment || !IA.data || !IA.data.rules) return;
   const politics = IA.sim.politics;
   const research = IA.sim.research;
   const construction = IA.sim.construction;
   const productionApi = IA.sim.production;
+  const recruitment = IA.sim.recruitment;
   const rules = IA.data.rules;
   const R = rules.construction;
   const RPR = rules.production;
+  const RC = rules.recruitment;
   const clamp = IA.core.util.clamp;
   const LOG_LIMIT = 200;
 
@@ -55,6 +59,7 @@
     country.warSupport = clamp(country.warSupport + (effects.warSupport || 0), 0, 100);
     if (country.stability === 0 || country.stability === 100) country.stabilityAcc = 0;
     if (country.warSupport === 0 || country.warSupport === 100) country.warSupportAcc = 0;
+    recruitment.syncManpowerMax(S, country);
     const event = {
       type: 'law.enacted', clock: S.clock, day, countryId, category,
       from: before, to: lawId, label: law.label, cost: law.cost,
@@ -268,6 +273,158 @@
     };
   }
 
+  function templateSave(S, cmd) {
+    const status = recruitment.saveStatus(S, cmd.countryId, cmd);
+    if (!status.available) {
+      return fail(status.code, { reason: status.reason, templateId: status.templateId == null ? null : status.templateId, version: status.version || 0 });
+    }
+    const country = politics.findCountry(S, cmd.countryId);
+    const day = politics.dayNumber(S.clock);
+    const entry = {
+      id: status.templateId, version: status.version, name: status.name,
+      battalions: status.battalions.slice(), supports: status.supports.slice(), createdDay: day
+    };
+    if (!status.latestVersion) country.nextTemplateSeq = (country.nextTemplateSeq || 1) + 1;
+    country.templates.push(entry);
+    const stats = recruitment.templateStats(country, entry);
+    pushLog(S, { clock: S.clock, day, type: 'template.saved', countryId: country.id, templateId: entry.id, version: entry.version, name: entry.name });
+    return {
+      ok: true,
+      events: [{
+        type: 'template.saved', clock: S.clock, day, countryId: country.id,
+        templateId: entry.id, version: entry.version, name: entry.name,
+        battalions: entry.battalions.slice(), supports: entry.supports.slice(),
+        previousVersion: status.latestVersion,
+        stats, manpower: stats.manpower, equipment: { ...stats.equipment }, trainingDays: stats.trainingDays
+      }]
+    };
+  }
+
+  function trainingEnqueue(S, cmd) {
+    const status = recruitment.trainingStatus(S, cmd.countryId, cmd.templateId, cmd.count, cmd.targetProvinceId);
+    if (!status.available) {
+      const params = {
+        reason: status.reason, templateId: cmd.templateId == null ? null : cmd.templateId,
+        count: cmd.count == null ? null : cmd.count, targetProvinceId: cmd.targetProvinceId == null ? null : cmd.targetProvinceId
+      };
+      if (status.code === 'training.manpower.insufficient') { params.required = status.required; params.available = status.availableManpower; }
+      return fail(status.code, params);
+    }
+    const country = politics.findCountry(S, cmd.countryId);
+    const day = politics.dayNumber(S.clock);
+    const tpl = status.template, stats = status.stats;
+    const idNum = country.training.nextId || 1;
+    country.training.nextId = idNum + 1;
+    const id = 'tr-' + idNum;
+    country.manpower -= status.manpowerRequired;
+    const equipmentFilled = {};
+    for (const k of recruitment.EQUIP_KEYS) equipmentFilled[k] = 0;
+    const item = {
+      id, templateId: tpl.id, templateVersion: tpl.version, count: status.count,
+      targetProvinceId: status.targetProvinceId, progress: 0, trainingDays: stats.trainingDays,
+      manpowerReserved: status.manpowerRequired, equipmentFilled, createdDay: day
+    };
+    country.training.queue.push(item);
+    pushLog(S, { clock: S.clock, day, type: 'training.enqueued', countryId: country.id, trainingId: id, templateId: tpl.id, count: status.count, targetProvinceId: status.targetProvinceId });
+    return {
+      ok: true,
+      events: [{
+        type: 'training.enqueued', clock: S.clock, day, countryId: country.id,
+        trainingId: id, templateId: tpl.id, templateVersion: tpl.version, templateName: tpl.name, name: tpl.name,
+        count: status.count, targetProvinceId: status.targetProvinceId,
+        targetProvinceName: status.targetProvince ? status.targetProvince.name : status.targetProvinceId,
+        trainingDays: stats.trainingDays, manpowerReserved: status.manpowerRequired, manpowerAfter: country.manpower,
+        queueLength: country.training.queue.length
+      }]
+    };
+  }
+
+  function trainingCancel(S, cmd) {
+    const country = politics.findCountry(S, cmd.countryId);
+    if (!country) return fail('country', { countryId: cmd.countryId == null ? null : cmd.countryId });
+    if (!country.training || !Array.isArray(country.training.queue)) return fail('country', { countryId: country.id, reason: '缺少训练队列' });
+    const idx = country.training.queue.findIndex(i => i.id === cmd.trainingId);
+    if (idx < 0) return fail('training.unknown', { trainingId: cmd.trainingId == null ? null : cmd.trainingId, reason: '训练项目不存在' });
+    const item = country.training.queue[idx];
+    const day = politics.dayNumber(S.clock);
+    const roomManpower = Math.max(0, country.manpowerMax - country.manpower);
+    const refundManpower = Math.min(Math.floor(item.manpowerReserved * RC.trainingCancelRefundRatio + 1e-9), roomManpower);
+    country.manpower += refundManpower;
+    const returnedEquipment = {};
+    let returnedTotal = 0;
+    for (const k of recruitment.EQUIP_KEYS) {
+      const filled = Math.max(0, Number(item.equipmentFilled && item.equipmentFilled[k]) || 0);
+      const room = Math.max(0, RPR.maxEquipmentStock - (Number(country.equipment[k]) || 0));
+      const ret = Math.min(filled, room);
+      country.equipment[k] = (Number(country.equipment[k]) || 0) + ret;
+      returnedEquipment[k] = ret; returnedTotal += ret;
+    }
+    country.training.queue.splice(idx, 1);
+    if (S.stats) S.stats.trainingCanceled = (S.stats.trainingCanceled || 0) + 1;
+    pushLog(S, { clock: S.clock, day, type: 'training.canceled', countryId: country.id, trainingId: item.id, refundManpower });
+    return {
+      ok: true,
+      events: [{
+        type: 'training.canceled', clock: S.clock, day, countryId: country.id,
+        trainingId: item.id, templateId: item.templateId, templateVersion: item.templateVersion, count: item.count,
+        refundManpower, returnedEquipment, returnedTotal, queueLength: country.training.queue.length
+      }]
+    };
+  }
+
+  function divisionUpgrade(S, cmd) {
+    const status = recruitment.upgradeStatus(S, cmd.countryId, cmd.divisionId);
+    if (!status.available) {
+      const params = { divisionId: cmd.divisionId == null ? null : cmd.divisionId, reason: status.reason };
+      if (status.up) {
+        params.requiredEquipment = { ...status.up.extraEquipment };
+        params.missingEquipment = { ...status.up.missingEquipment };
+        params.requiredManpower = status.up.extraManpower;
+        params.availableManpower = status.up.availManpower;
+      }
+      return fail(status.code, params);
+    }
+    const country = politics.findCountry(S, cmd.countryId);
+    const d = status.division, up = status.up, newTpl = up.newTemplate, newStats = up.newStats;
+    const day = politics.dayNumber(S.clock);
+    const equipmentSpent = {}, equipmentReturned = {};
+    for (const k of recruitment.EQUIP_KEYS) {
+      const extra = up.extraEquipment[k], excess = up.excessEquipment[k];
+      if (extra > 0) { country.equipment[k] = Math.max(0, (country.equipment[k] || 0) - extra); equipmentSpent[k] = extra; } else equipmentSpent[k] = 0;
+      if (excess > 0) {
+        const room = Math.max(0, RPR.maxEquipmentStock - (country.equipment[k] || 0));
+        const ret = Math.min(excess, room);
+        country.equipment[k] = (country.equipment[k] || 0) + ret;
+        equipmentReturned[k] = ret;
+      } else equipmentReturned[k] = 0;
+      d.equipment[k] = newStats.equipment[k] || 0;
+    }
+    let manpowerSpent = 0, manpowerReturned = 0;
+    if (up.extraManpower > 0) { country.manpower -= up.extraManpower; manpowerSpent = up.extraManpower; }
+    if (up.excessManpower > 0) {
+      const room = Math.max(0, country.manpowerMax - country.manpower);
+      const ret = Math.min(up.excessManpower, room);
+      country.manpower += ret; manpowerReturned = ret;
+    }
+    d.manpower = newStats.manpower;
+    const orgBefore = d.org;
+    d.templateVersion = newTpl.version;
+    d.org = clamp(roundTo(orgBefore * (1 - RC.upgradeOrgPenalty), 1), 0, 100);
+    if (S.stats) S.stats.divisionsUpgraded = (S.stats.divisionsUpgraded || 0) + 1;
+    pushLog(S, { clock: S.clock, day, type: 'division.upgraded', countryId: country.id, divisionId: d.id, fromVersion: status.fromVersion, toVersion: d.templateVersion });
+    const after = recruitment.divisionStatus(country, d);
+    return {
+      ok: true,
+      events: [{
+        type: 'division.upgraded', clock: S.clock, day, countryId: country.id,
+        divisionId: d.id, divisionName: d.name, templateId: d.templateId,
+        fromVersion: status.fromVersion, toVersion: d.templateVersion,
+        equipmentSpent, equipmentReturned, manpowerSpent, manpowerReturned,
+        orgBefore, orgAfter: d.org, strength: after ? after.strength : null
+      }]
+    };
+  }
+
   function dispatch(S, cmd) {
     if (!S || typeof S !== 'object' || !S.countries) return fail('state', {});
     if (!cmd || typeof cmd !== 'object' || typeof cmd.type !== 'string') return fail('bad_command', {});
@@ -282,6 +439,10 @@
       case 'construction.resume': return constructionPause(S, cmd, false);
       case 'construction.move': return constructionMove(S, cmd);
       case 'production.assign': return productionAssign(S, cmd);
+      case 'template.save': return templateSave(S, cmd);
+      case 'training.enqueue': return trainingEnqueue(S, cmd);
+      case 'training.cancel': return trainingCancel(S, cmd);
+      case 'division.upgrade': return divisionUpgrade(S, cmd);
       default: return fail('unknown_command', { type: cmd.type });
     }
   }

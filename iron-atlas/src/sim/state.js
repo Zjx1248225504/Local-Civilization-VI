@@ -5,12 +5,14 @@
   'use strict';
   const IA = root.IronAtlas = root.IronAtlas || {};
   IA.sim = IA.sim || {};
-  if (!IA.data || !IA.data.rules || !IA.data.rules.research || !IA.data.rules.resources || !IA.data.rules.construction || !IA.data.rules.production || !IA.core || !IA.core.rng || !IA.core.util) return;
+  if (!IA.data || !IA.data.rules || !IA.data.rules.research || !IA.data.rules.resources || !IA.data.rules.construction || !IA.data.rules.production || !IA.data.rules.recruitment || !IA.sim.recruitment || !IA.core || !IA.core.rng || !IA.core.util) return;
   const rules = IA.data.rules;
   const RR = rules.resources;
   const CR = rules.construction;
   const RSR = rules.research;
   const RPR = rules.production;
+  const RC = rules.recruitment;
+  const recruitment = IA.sim.recruitment;
   const rng = IA.core.rng;
   const clamp = IA.core.util.clamp;
   const RESOURCES = RR.ids;
@@ -122,7 +124,14 @@
         research: { slots: RSR.initialSlots, active: [], completed: [] },
         construction: { queue: [], credit: 0, nextId: 1 },
         equipment,
-        production: { lines: productionLines }
+        production: { lines: productionLines },
+        templates: RC.defaultTemplates.map(t => ({ id: t.id, version: 1, name: t.name, battalions: t.battalions.slice(), supports: t.supports.slice(), createdDay: 1 })),
+        training: { queue: [], nextId: 1 },
+        divisions: [],
+        nextDivisionId: 1,
+        nextTemplateSeq: 1,
+        manpower: 0,
+        manpowerMax: 0
       };
     });
     const mapState = buildMapState(activeWorld, countries);
@@ -140,8 +149,34 @@
       provinces: mapState.provinces,
       regions: mapState.regions,
       log: [],
-      stats: { daysElapsed: 0, lawsEnacted: 0, techsStarted: 0, techsCompleted: 0, buildingsCompleted: 0, projectsCanceled: 0, equipmentProduced: 0 }
+      stats: { daysElapsed: 0, lawsEnacted: 0, techsStarted: 0, techsCompleted: 0, buildingsCompleted: 0, projectsCanceled: 0, equipmentProduced: 0, divisionsTrained: 0, divisionsUpgraded: 0, trainingCanceled: 0 }
     };
+    // B5：初始人力池与各势力开局师（来自生成世界的初始兵牌；满编、不消耗库存）
+    const counters = Array.isArray(activeWorld.counters) ? activeWorld.counters : [];
+    for (let i = 0; i < countries.length; i++) {
+      const c = countries[i];
+      recruitment.syncManpowerMax(S, c);
+      const tpl = recruitment.latestTemplate(c, RC.defaultDivisionTemplate) || c.templates[0];
+      const stats = recruitment.templateStats(c, tpl);
+      if (!tpl || !stats) continue;
+      for (const counter of counters) {
+        if (!counter || counter.faction !== i) continue;
+        const prov = S.provinces.find(p => p.id === counter.province);
+        const provinceId = prov && prov.controller === c.id ? prov.id : c.capital;
+        const armyId = i === 0 && Array.isArray(activeWorld.armies) && activeWorld.armies.some(a => a.id === counter.army) ? counter.army : null;
+        const count = Math.max(1, Number.isFinite(counter.count) ? Math.round(counter.count) : 1);
+        for (let k = 0; k < count; k++) {
+          const idNum = c.nextDivisionId++;
+          c.divisions.push({
+            id: 'd' + idNum, name: `${tpl.name} ${idNum}`,
+            templateId: tpl.id, templateVersion: tpl.version,
+            provinceId, armyId,
+            manpower: stats.manpower, equipment: { ...stats.equipment },
+            org: Math.min(RC.maxOrg, stats.org)
+          });
+        }
+      }
+    }
     const check = validate(S);
     if (!check.ok) {
       const err = new Error('state.create: invalid state (' + check.errors.join(',') + ')');
@@ -321,6 +356,83 @@
           }
           if (lines.length !== RPR.lineOrder.length || !RPR.lineOrder.every(id => seenLines.has(id))) errors.push('country.production.lines:' + i);
           if (assigned > (milByCountry.get(c.id) || 0)) errors.push('country.production.overflow:' + i);
+        }
+        // B5 manpower / templates / training / divisions
+        if (!c || !Number.isInteger(c.manpower) || c.manpower < 0 || !Number.isInteger(c.manpowerMax) || c.manpowerMax < 0 || c.manpower > c.manpowerMax) {
+          errors.push('country.manpower:' + i);
+        }
+        if (!c || !Number.isInteger(c.nextDivisionId) || c.nextDivisionId < 1 || !Number.isInteger(c.nextTemplateSeq) || c.nextTemplateSeq < 1) {
+          errors.push('country.b5ids:' + i);
+        }
+        if (!c || !Array.isArray(c.templates) || !c.templates.length) {
+          errors.push('country.templates:' + i);
+        } else {
+          const seenTpl = new Set();
+          for (const t of c.templates) {
+            if (!t || typeof t.id !== 'string' || !t.id || typeof t.name !== 'string' || !t.name.trim() || !Number.isInteger(t.version) || t.version < 1) {
+              errors.push('country.template:' + i); continue;
+            }
+            const key = t.id + '@' + t.version;
+            if (seenTpl.has(key)) errors.push('country.template.duplicate:' + i); else seenTpl.add(key);
+            if (!Array.isArray(t.battalions) || t.battalions.length < 1 || t.battalions.length > RC.maxBattalions || !t.battalions.every(id => typeof id === 'string' && RC.battalions[id])) {
+              errors.push('country.template.battalions:' + i);
+            }
+            if (!Array.isArray(t.supports) || t.supports.length > RC.maxSupports || !t.supports.every(id => typeof id === 'string' && RC.supports[id])) {
+              errors.push('country.template.supports:' + i);
+            }
+          }
+        }
+        if (!c || !c.training || !Array.isArray(c.training.queue) || !Number.isInteger(c.training.nextId) || c.training.nextId < 1) {
+          errors.push('country.training:' + i);
+        } else {
+          if (c.training.queue.length > RC.maxQueueLength) errors.push('country.training.length:' + i);
+          const trIds = new Set();
+          for (const item of c.training.queue) {
+            if (!item || typeof item.id !== 'string' || trIds.has(item.id)) { errors.push('country.training.item:' + i); continue; }
+            trIds.add(item.id);
+            const tpl = Array.isArray(c.templates) ? recruitment.findTemplate(c, item.templateId, item.templateVersion) : null;
+            if (!tpl) { errors.push('country.training.template:' + i); continue; }
+            if (!Number.isInteger(item.count) || item.count < 1 || item.count > RC.maxTrainingPerOrder) errors.push('country.training.count:' + i);
+            if (!Number.isInteger(item.trainingDays) || item.trainingDays < 1) errors.push('country.training.days:' + i);
+            if (!Number.isInteger(item.progress) || item.progress < 0 || (Number.isInteger(item.trainingDays) && item.progress > item.trainingDays)) errors.push('country.training.progress:' + i);
+            if (!Number.isInteger(item.manpowerReserved) || item.manpowerReserved < 0) errors.push('country.training.manpower:' + i);
+            const prov = provById.get(item.targetProvinceId);
+            if (!prov || prov.controller !== c.id) errors.push('country.training.target:' + i);
+            if (!item.equipmentFilled || typeof item.equipmentFilled !== 'object') { errors.push('country.training.equipment:' + i); continue; }
+            const stats = recruitment.templateStats(c, tpl);
+            if (stats) {
+              for (const k of recruitment.EQUIP_KEYS) {
+                const v = item.equipmentFilled[k];
+                const maxNeed = (stats.equipment[k] || 0) * (Number.isInteger(item.count) ? item.count : 0);
+                if (!Number.isInteger(v) || v < 0 || v > maxNeed) { errors.push('country.training.equipment:' + i); break; }
+              }
+            }
+          }
+        }
+        if (!c || !Array.isArray(c.divisions)) {
+          errors.push('country.divisions:' + i);
+        } else {
+          const divIds = new Set();
+          for (const d of c.divisions) {
+            if (!d || typeof d.id !== 'string' || !d.id || divIds.has(d.id)) { errors.push('country.division.id:' + i); continue; }
+            divIds.add(d.id);
+            if (typeof d.name !== 'string' || !d.name) errors.push('country.division.name:' + i);
+            const tpl = Array.isArray(c.templates) ? recruitment.findTemplate(c, d.templateId, d.templateVersion) : null;
+            if (!tpl) { errors.push('country.division.template:' + i); continue; }
+            const prov = provById.get(d.provinceId);
+            if (!prov || prov.controller !== c.id) errors.push('country.division.province:' + i);
+            if (d.armyId != null && typeof d.armyId !== 'string') errors.push('country.division.army:' + i);
+            if (!Number.isFinite(d.org) || d.org < 0 || d.org > 100) errors.push('country.division.org:' + i);
+            const stats = recruitment.templateStats(c, tpl);
+            if (!stats) continue;
+            if (!Number.isInteger(d.manpower) || d.manpower < 0 || d.manpower > stats.manpower) errors.push('country.division.manpower:' + i);
+            if (!d.equipment || typeof d.equipment !== 'object') { errors.push('country.division.equipment:' + i); continue; }
+            for (const k of recruitment.EQUIP_KEYS) {
+              const v = d.equipment[k];
+              const maxNeed = stats.equipment[k] || 0;
+              if (!Number.isInteger(v) || v < 0 || v > maxNeed) { errors.push('country.division.equipment:' + i); break; }
+            }
+          }
         }
       });
       if (S.countries[0] && S.countries[0].id !== S.playerId) errors.push('playerIndex');

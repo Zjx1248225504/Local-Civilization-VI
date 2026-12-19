@@ -13,7 +13,7 @@ const html = read('index.html');
 const files = [
   'src/core/namespace.js', 'data/presets.js', 'data/names.js', 'data/rules.js', 'data/world-fixture.js',
   'src/core/rng.js', 'src/sim/worldgen.js', 'src/sim/politics.js', 'src/sim/resources.js', 'src/sim/research.js',
-  'src/sim/construction.js', 'src/sim/production.js', 'src/sim/state.js', 'src/sim/tick.js', 'src/sim/commands.js'
+  'src/sim/construction.js', 'src/sim/production.js', 'src/sim/recruitment.js', 'src/sim/state.js', 'src/sim/tick.js', 'src/sim/commands.js'
 ];
 const context = { window: {} };
 vm.createContext(context);
@@ -656,9 +656,9 @@ const regionFree = r => r.factorySlots - r.civilianFactories - r.militaryFactori
   for (const token of ['src/sim/resources.js', 'src/sim/research.js', 'src/sim/construction.js', 'id="confirmDialog"']) {
     assert.ok(html.includes(token), 'index.html missing ' + token);
   }
-  assert.ok(/data-prototype="b[34]"/.test(html), 'html marks B3/B4 prototype');
-  assert.ok(/STAGE<br>B[34]/.test(html), 'rail stage label B3/B4');
-  assert.ok(/阶段 B[34]/.test(html), 'html carries B3/B4 labels');
+  assert.ok(/data-prototype="b[3-5]"/.test(html), 'html marks B3–B5 prototype');
+  assert.ok(/STAGE<br>B[3-5]/.test(html), 'rail stage label B3–B5');
+  assert.ok(/阶段 B[3-5]/.test(html), 'html carries B3–B5 labels');
   const b3Sources = ['src/sim/resources.js', 'src/sim/research.js', 'src/sim/construction.js', 'src/sim/state.js', 'src/sim/tick.js', 'src/sim/commands.js', 'src/sim/politics.js', 'src/ui/shell.js', 'assets/panels.css', 'data/rules.js'];
   for (const rel of b3Sources) {
     const src = read(rel);

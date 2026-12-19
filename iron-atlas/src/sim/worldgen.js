@@ -748,15 +748,15 @@
     const routes = (preview.factionRoutes[factionId] || []).map(([a, b]) => [a, b]);
     const hubs = owned.filter(p => p.hub).map(p => p.id);
     const shortage = [];
-    // 面板：经济/科研/生产等仍由 B2–B5 接入，沿用阶段 A 样例内容并动态生成两条开局警报
+    // 面板：科研/建造/生产/征兵等由 B2–B5 接入，沿用阶段 A 样例内容并动态生成两条开局警报
     const panels = samplePanels ? {
       research: samplePanels.research.map(x => ({ ...x })),
       queue: samplePanels.queue.map(x => ({ ...x })),
       lines: samplePanels.lines.map(x => ({ ...x })),
       training: samplePanels.training.map(x => ({ ...x })),
       alerts: [
-        { level: 'warn', text: 'B4 开局：' + player.name + ' 已执掌 ' + owned.length + ' 个省区；按 Space 或 1–5 推进时钟，政治/科研/建造/军工已启用', province: player.capital, army: armies[0] ? armies[0].id : null },
-        { level: 'warn', text: '提示：当前为 B4 生成世界（' + preview.meta.provinceCount + ' 省区 / ' + F + ' 势力' + (preview.meta.continentCount > 1 ? ' / ' + preview.meta.continentCount + ' 大陆' : '') + '）；征兵/战斗/补给仍待 B5–B8 接入', province: armies[1] ? armies[1].hq : player.capital, army: armies[1] ? armies[1].id : null }
+        { level: 'warn', text: 'B5 开局：' + player.name + ' 已执掌 ' + owned.length + ' 个省区；按 Space 或 1–5 推进时钟，政治/科研/建造/军工/征兵已启用', province: player.capital, army: armies[0] ? armies[0].id : null },
+        { level: 'warn', text: '提示：当前为 B5 生成世界（' + preview.meta.provinceCount + ' 省区 / ' + F + ' 势力' + (preview.meta.continentCount > 1 ? ' / ' + preview.meta.continentCount + ' 大陆' : '') + '）；战斗/补给仍待 B6–B8 接入', province: armies[1] ? armies[1].hq : player.capital, army: armies[1] ? armies[1].id : null }
       ]
     } : null;
     const meta = Object.freeze({

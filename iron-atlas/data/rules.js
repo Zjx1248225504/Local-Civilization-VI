@@ -237,6 +237,67 @@
           desc: '卡车与牵引车；装备摩托化营与后勤。'
         }
       }
+    },
+    recruitment: {
+      populationPerProvince: 250000,
+      maxBattalions: 5,
+      maxSupports: 3,
+      maxQueueLength: 12,
+      maxTrainingPerOrder: 10,
+      trainingCancelRefundRatio: 0.5,
+      orgRecoveryPerDay: 6,
+      upgradeOrgPenalty: 0.4,
+      maxOrg: 100,
+      defaultDivisionTemplate: 'infantry',
+      defaultTemplates: [
+        { id: 'infantry', name: '步兵师', battalions: ['infantry', 'infantry', 'infantry', 'infantry'], supports: ['engineer', 'fieldHospital'] },
+        { id: 'armor', name: '装甲师', battalions: ['armor', 'armor', 'motorized', 'infantry'], supports: ['recon', 'engineer', 'fieldHospital'] }
+      ],
+      battalionOrder: ['infantry', 'artillery', 'armor', 'motorized'],
+      supportOrder: ['engineer', 'recon', 'fieldHospital'],
+      battalions: {
+        infantry: {
+          label: '步兵营', short: '步', glyph: 'inf', group: 'infantry',
+          org: 60, hp: 25, softAttack: 12, hardAttack: 2, defense: 18, breakthrough: 4, armor: 0, piercing: 2,
+          speed: 4, width: 2, supply: 1.0, trainDays: 3, manpower: 1000, equipment: { infantry: 15 },
+          desc: '制式步兵营：占 2 宽度，消耗步兵装备与人力。'
+        },
+        artillery: {
+          label: '炮兵营', short: '炮', glyph: 'arty', group: 'artillery',
+          org: 40, hp: 15, softAttack: 18, hardAttack: 4, defense: 8, breakthrough: 3, armor: 0, piercing: 4,
+          speed: 3, width: 2, supply: 1.2, trainDays: 4, manpower: 600, equipment: { artillery: 6 },
+          desc: '野战炮兵营：提供主要软攻，速度较慢。'
+        },
+        armor: {
+          label: '轻型装甲营', short: '装', glyph: 'armor', group: 'armor',
+          org: 35, hp: 15, softAttack: 14, hardAttack: 8, defense: 10, breakthrough: 16, armor: 18, piercing: 12,
+          speed: 6, width: 3, supply: 1.5, trainDays: 5, manpower: 500, equipment: { armor: 8 },
+          desc: '轻型装甲营：高突破与装甲，占 3 宽度。'
+        },
+        motorized: {
+          label: '摩托化营', short: '摩', glyph: 'inf', group: 'infantry',
+          org: 55, hp: 25, softAttack: 10, hardAttack: 2, defense: 14, breakthrough: 5, armor: 0, piercing: 2,
+          speed: 9, width: 2, supply: 1.3, trainDays: 4, manpower: 900, equipment: { infantry: 10, truck: 5 },
+          desc: '卡车机动的步兵营：提高行军速度，消耗运输车。'
+        }
+      },
+      supports: {
+        engineer: {
+          label: '工兵连', short: '工', orgBonus: 3, defenseBonus: 4, speedBonus: 0, softAttackBonus: 0, hpBonus: 0,
+          trainDays: 2, manpower: 300, equipment: { support: 6 },
+          desc: '支援连：不占战斗宽度，提高组织度与防御，消耗支援装备。'
+        },
+        recon: {
+          label: '侦察连', short: '侦', orgBonus: 2, defenseBonus: 0, speedBonus: 0.4, softAttackBonus: 3, hpBonus: 0,
+          trainDays: 2, manpower: 250, equipment: { support: 5 },
+          desc: '支援连：提高行军速度与软攻，消耗支援装备。'
+        },
+        fieldHospital: {
+          label: '野战医院', short: '医', orgBonus: 4, defenseBonus: 0, speedBonus: 0, softAttackBonus: 0, hpBonus: 5,
+          trainDays: 3, manpower: 350, equipment: { support: 6 },
+          desc: '支援连：提高组织度与兵力上限，消耗支援装备。'
+        }
+      }
     }
   });
 })(typeof window !== 'undefined' ? window : globalThis);
